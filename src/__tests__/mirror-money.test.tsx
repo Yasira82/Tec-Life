@@ -105,6 +105,40 @@ describe('what it says', () => {
     await waitFor(() => expect(screen.getByTestId('money-out-value').textContent).toBe('72π'));
   });
 
+  it('partial: explained as a fixed limit, and no retry is offered — reading again cannot pass it (owner review of #140)', async () => {
+    cash = () => ok({ ...full, out: null, out_status: 'partial' });
+    render(<MirrorMoney />);
+    expect((await screen.findByTestId('money-out-value')).textContent).toBe(k.partial);
+    expect(screen.getByTestId('money-partial-why').textContent).toBe(k.partialWhy);
+    expect(screen.queryByTestId('money-retry')).toBeNull();
+    expect(screen.queryByRole('button', { name: m.retry })).toBeNull();
+  });
+
+  it('a retry clears the earlier figures at once — none stand in while the new read is out (owner review of #140)', async () => {
+    cash = () => ok({ ...full, out: null, out_status: 502 });
+    render(<MirrorMoney />);
+    expect((await screen.findByTestId('money-in-value')).textContent).toBe('25.5π');
+    let release: (r: Response) => void = () => {};
+    cash = () => new Promise<Response>((res) => { release = res; }) as unknown as Response;
+    fireEvent.click(screen.getByTestId('money-retry'));
+    await waitFor(() => expect(screen.queryByTestId('money-in-value')).toBeNull());
+    expect(screen.getByTestId('mirror-money').textContent).not.toContain('25.5');
+    expect(screen.getByTestId('mirror-money').querySelector('[aria-busy="true"]')).not.toBeNull();
+    release(fail());
+    await screen.findByTestId('money-failed');
+  });
+
+  it('a retry that fails after a good reading: the failure is said, and the old figures are gone (owner review of #140)', async () => {
+    cash = () => ok({ ...full, out: null, out_status: 503 });
+    render(<MirrorMoney />);
+    expect((await screen.findByTestId('money-in-value')).textContent).toBe('25.5π');
+    cash = fail;
+    fireEvent.click(screen.getByTestId('money-retry'));
+    await screen.findByTestId('money-failed');
+    expect(screen.getByTestId('mirror-money').textContent).not.toMatch(/25\.5|72/);
+    expect(screen.queryByTestId('money-net')).toBeNull();
+  });
+
   it.each([
     ['a total its lines do not add up to', { ...full, in: { ...full.in, total: '26' } }],
     ['a side with a status beside it', { ...full, out_status: 502 }],

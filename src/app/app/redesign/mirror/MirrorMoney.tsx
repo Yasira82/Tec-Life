@@ -7,7 +7,9 @@
 // Presented, never copied into Life.
 //
 // What it shows is read STRICTLY (src/lib/life/cashflow-view.ts):
-//   • each side is either complete, or said to be partial / unreadable — never a 0, never a smaller number;
+//   • each side is either complete, or said to be partial / unreadable — never a 0, never a smaller number.
+//     Unreadable offers a retry; partial is a fixed limit, so it is explained, with no retry that cannot help;
+//   • a retry clears the earlier reading at once: old figures never stand in for the new read;
 //   • one item of the wrong shape, or a total its lines do not add up to, makes the whole answer unread —
 //     said, with a retry — and the rest of the mirror works as usual;
 //   • the net only when BOTH sides are complete, computed here from the exact totals, and said in words
@@ -51,7 +53,7 @@ export function MirrorMoney() {
   const heading = fill(k.heading, { month: monthOf(view?.period ?? currentPeriod()) });
 
   let body;
-  if (loading && !view) {
+  if (loading) {
     body = <div aria-busy="true" style={{ height: 150, borderRadius: 18, background: C.surface, border: `1px solid ${C.border}`, opacity: 0.6 }} />;
   } else if (!view) {
     body = (
@@ -61,7 +63,11 @@ export function MirrorMoney() {
       </div>
     );
   } else {
+    // Retry only where reading again can help. «unknown» = the service did not answer as expected, so a new
+    // read may succeed. «partial» = the month holds more rows than one read returns (over 100 payments, or the
+    // 200-payout cap) — a fixed limit that a retry cannot pass, so it is explained instead (owner review of #140).
     const unread = view.inStatus === 'unknown' || view.outStatus === 'unknown';
+    const partial = view.inStatus === 'partial' || view.outStatus === 'partial';
     const net = view.net;
     body = (
       <div style={card}>
@@ -73,6 +79,7 @@ export function MirrorMoney() {
             : net.sign === 'even' ? k.even
             : fill(net.sign === 'more_in' ? k.moreIn : k.moreOut, { n: pi(net.amount) })}
         </div>
+        {partial && <p data-testid="money-partial-why" style={muted}>{k.partialWhy}</p>}
         {unread && <button type="button" data-testid="money-retry" onClick={reload} style={btn}>{m.retry}</button>}
         {(view.in?.byApp.length || view.out?.byApp.length) ? (
           <details data-testid="money-by-app">

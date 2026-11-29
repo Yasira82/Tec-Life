@@ -550,6 +550,9 @@ export function useCashflow(period?: string) {
 
   const reload = useCallback(() => {
     const n = ++asked.current;
+    // A new read clears the last one at once: a figure from an earlier read is never shown while (or after)
+    // a new read is out — on failure the screen says so, it does not keep the old numbers (owner review of #140).
+    setCashflow(null);
     setLoading(true);
     setError(null);
     fetch(`/api/bff/life/cashflow${q}`, { credentials: 'include', cache: 'no-store' })
