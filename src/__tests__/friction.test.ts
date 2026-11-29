@@ -5,6 +5,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { goalFriction, stepFriction, measureFriction, todayFriction, FRICTION_PRECEDENCE, type FrictionGoal } from '@/lib/life/friction';
+import { canShow } from '@/lib/life/observation';
 import { frictionCopy } from '@/lib/life/friction-copy';
 import type { Journey, JourneyEntry, JourneyOutcome } from '@/lib-client/life/journey';
 import { localDayKey, shiftDay } from '@/lib/life/step-week';
@@ -127,6 +128,50 @@ describe('Today: one point at most, by the fixed precedence', () => {
     expect(todayFriction([], null, NOW)).toBeNull();
     expect(todayFriction([goal('a', '- [x] done')], J([stuck], false), NOW)).toBeNull();
     expect(todayFriction([goal('a', null)], J([stuck], false), NOW)?.method).toBe('no_steps');
+  });
+});
+
+describe('the record itself, for «How do we know this?» (owner review of #144)', () => {
+  it('a goal rule carries the step lines as written; its day is the goal’s last change (updated_at)', () => {
+    const f = goalFriction(goal('b', 'Intro\n- [ ] Call the bank\n- [ ] Open  a note'), NOW)!;
+    expect(f.value.stepLines).toEqual(['Call the bank', 'Open  a note']);
+    expect(f.source_records[0]!.day).toBe(ago(2));
+    expect(goalFriction(goal('a', 'just words'), NOW)!.value.stepLines).toEqual([]);
+  });
+
+  it('the step rule carries its three answers; the measure rule its value before the step', () => {
+    const s3 = stepFriction(J([stepEntry([[2, 'NOT_YET'], [1, 'NOT_YET'], [0, 'NOT_YET']])]), NOW)!;
+    expect(s3.value.answers).toEqual([{ day: ago(0), answer: 'NOT_YET' }, { day: ago(1), answer: 'NOT_YET' }, { day: ago(2), answer: 'NOT_YET' }]);
+    const m = measureFriction(J([{ id: 'm', problem: 'p', understanding: 'u', step: null, step_outcome: null, created_at: iso(ago(3)),
+      measure_kind: 'NUMBER', measure_label: 'Cups', baseline_value: 7, baseline_at: iso(ago(3)), followup_status: null }]), NOW)!;
+    expect(m.value.measureBefore).toBe(7);
+  });
+
+  it('every point returned passes C0’s canShow', () => {
+    for (const f of [goalFriction(goal('a', null), NOW), stepFriction(J([stepEntry([[2, 'NOT_YET'], [1, 'NOT_YET'], [0, 'NOT_YET']])]), NOW), todayFriction([goal('a', null)], null, NOW)]) {
+      expect(f).not.toBeNull();
+      expect(canShow(f!, NOW)).toBe(true);
+    }
+  });
+});
+
+describe('data that cannot be read never throws (owner review of #144)', () => {
+  const withDays = (days: unknown) => J([{ ...stepEntry([]), days: days as JourneyEntry['days'] }]);
+  it.each([
+    ['a day that is not a date', [{ day: 'yesterday', answer: 'NOT_YET' }, { day: ago(1), answer: 'NOT_YET' }, { day: ago(0), answer: 'NOT_YET' }]],
+    ['an impossible date', [{ day: '2026-02-30', answer: 'NOT_YET' }, { day: ago(1), answer: 'NOT_YET' }, { day: ago(0), answer: 'NOT_YET' }]],
+    ['an unknown answer', [{ day: ago(2), answer: 'MAYBE' }, { day: ago(1), answer: 'NOT_YET' }, { day: ago(0), answer: 'NOT_YET' }]],
+    ['a null answer row', [null, { day: ago(1), answer: 'NOT_YET' }, { day: ago(0), answer: 'NOT_YET' }]],
+    ['days not a list', 'nope'],
+  ])('%s → no throw, and no point from the unreadable row', (_n, days) => {
+    expect(() => stepFriction(withDays(days), NOW)).not.toThrow();
+    expect(stepFriction(withDays(days), NOW)).toBeNull();
+    expect(() => todayFriction([], withDays(days), NOW)).not.toThrow();
+  });
+
+  it('an unreadable row among readable ones is skipped: three valid consecutive «not yet» still count', () => {
+    const f = stepFriction(withDays([{ day: 'x', answer: 'NOT_YET' }, { day: ago(2), answer: 'NOT_YET' }, { day: ago(1), answer: 'NOT_YET' }, { day: ago(0), answer: 'NOT_YET' }]), NOW);
+    expect(f?.source_records.map((r) => r.day)).toEqual([ago(0), ago(1), ago(2)]);
   });
 });
 

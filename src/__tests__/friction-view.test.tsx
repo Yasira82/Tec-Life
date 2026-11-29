@@ -149,6 +149,65 @@ describe('My goals — one state per goal', () => {
   });
 });
 
+describe('«How do we know this?» shows the record and opens its source (owner review of #144)', () => {
+  const fmt = (d: string) => new Intl.DateTimeFormat('en', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${d}T00:00:00Z`));
+  const open = async () => { fireEvent.click(await screen.findByTestId('today-friction-note-how')); return screen.getByTestId('today-friction-note-records'); };
+
+  it('the stuck step: its three answers, each dated — and the source opens My journey', async () => {
+    const onMenu = vi.fn();
+    today({ onMenu });
+    const rec = await open();
+    const items = within(screen.getByTestId('today-friction-note-source')).getAllByRole('listitem').map((li) => li.textContent);
+    expect(items).toEqual([ago(0), ago(1), ago(2)].map((d) => `${fmt(d)} — «not yet»`));
+    fireEvent.click(within(rec).getByTestId('today-friction-note-open-source'));
+    expect(onMenu).toHaveBeenCalledOnce();
+    expect(screen.getByTestId('today-friction-note-open-source').textContent).toBe(k.src.openJourney);
+  });
+
+  it('a measure: its label, the value before the step and its date — and the source opens My journey', async () => {
+    const onMenu = vi.fn();
+    journey = () => ok({ keeping: true, entries: [{ id: 'm', problem: 'p', understanding: 'u', step: null, step_outcome: null, created_at: iso(ago(3)),
+      measure_kind: 'NUMBER', measure_label: 'Cups of coffee', baseline_value: 6, baseline_at: iso(ago(3)), followup_status: null }] });
+    today({ onMenu });
+    await open();
+    expect(screen.getByTestId('today-friction-note-source').textContent).toBe(`«Cups of coffee»: 6 before the step, recorded on ${fmt(ago(3))}. No number after it yet.`);
+    fireEvent.click(screen.getByTestId('today-friction-note-open-source'));
+    expect(onMenu).toHaveBeenCalledOnce();
+  });
+
+  it('a goal rule: the step lines as written, the date labelled «last change to the goal» — and the source opens My goals', async () => {
+    const onGoals = vi.fn();
+    journey = () => ok({ keeping: true, entries: [] });
+    goals = () => ok({ goals: [G('a', '- [ ] Call the bank\n- [ ] Open a note')] });
+    today({ onGoals });
+    await open();
+    const src = screen.getByTestId('today-friction-note-source');
+    expect(within(src).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['☐ Call the bank', '☐ Open a note']);
+    expect(screen.getByTestId('today-friction-note-source-last-change').textContent).toBe(`Last change to the goal: ${fmt(ago(2))} — not when this began.`);
+    fireEvent.click(screen.getByTestId('today-friction-note-open-source'));
+    expect(onGoals).toHaveBeenCalledOnce();
+    expect(screen.getByTestId('today-friction-note-open-source').textContent).toBe(k.src.openGoal);
+  });
+
+  it('My goals: the source button opens the goal itself', async () => {
+    goals = () => ok({ goals: [G('a', null)] });
+    render(<GoalsView isPro={false} />);
+    fireEvent.click(await screen.findByTestId('goal-friction-note-how'));
+    expect(screen.getByTestId('goal-friction-note-source-last-change').textContent).toContain('Last change to the goal');
+    fireEvent.click(screen.getByTestId('goal-friction-note-open-source'));
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+  });
+
+  it('unreadable step answers never break Today: the screen renders, and no point is made from them', async () => {
+    journey = () => ok({ keeping: true, entries: [{ ...STUCK, days: [{ day: 'x', answer: 'NOT_YET' }, null, { day: ago(0), answer: 'WHAT' }] }] });
+    goals = () => ok({ goals: [G('a', '- [x] done')] });
+    today();
+    expect(await screen.findByText('Walk ten minutes')).toBeTruthy();
+    await screen.findByText('Goal a');
+    expect(screen.queryByTestId('today-friction')).toBeNull();
+  });
+});
+
 describe('Arabic', () => {
   it('the point in Arabic, with Arabic digits', async () => {
     localStorage.setItem('tec_locale', 'ar');

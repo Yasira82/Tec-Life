@@ -1,8 +1,11 @@
 'use client';
 
 // One friction point (C1), as Today and My goals show it (approved Mockup 2): the state in words, an optional
-// way forward, and «How do we know this?» — which opens the rule and the records it was read from, and when it
-// is checked again. Words only: no colour carries the meaning, nothing judges the person, no «not now».
+// way forward, and «How do we know this?» — which opens the rule, THE RECORD ITSELF (the step lines, the three
+// answers, the value before the step — owner review of #144), when it is checked again, and a way to the source:
+// the goal, or My journey. Only the person's own data, already read for this screen; nothing new is fetched.
+// A goal rule's date is labelled «last change to the goal» — never as the date the friction began.
+// Words only: no colour carries the meaning, nothing judges the person, no «not now».
 import { useState, type CSSProperties } from 'react';
 import { C } from '@/lib-client/palette';
 import { useTranslation } from '@/lib/i18n';
@@ -16,8 +19,11 @@ const btn: CSSProperties = {
   color: C.text, fontSize: 14, cursor: 'pointer', padding: '0 16px', alignSelf: 'flex-start',
 };
 
-export function FrictionNote({ friction, action, onAction, testId }: {
-  friction: Friction; action?: string; onAction?: () => void; testId: string;
+export function FrictionNote({ friction, action, onAction, onOpenSource, testId }: {
+  friction: Friction; action?: string; onAction?: () => void;
+  /** Opens where the record lives: the goal (goal rules) or My journey (step and measure rules). */
+  onOpenSource?: () => void;
+  testId: string;
 }) {
   const { locale } = useTranslation();
   const k = frictionCopy(locale);
@@ -44,11 +50,57 @@ export function FrictionNote({ friction, action, onAction, testId }: {
         <span>{k.how}</span><span aria-hidden="true">{open ? '⌃' : '⌄'}</span>
       </button>
       {open && (
-        <div data-testid={`${testId}-records`} style={{ fontSize: 13, color: C.subtext, lineHeight: 1.6 }}>
+        <div data-testid={`${testId}-records`} style={{ fontSize: 13, color: C.subtext, lineHeight: 1.6, display: 'flex', flexDirection: 'column', gap: 6 }}>
           <p style={{ margin: 0 }}>{fill(k.method[m], { n, d })}</p>
-          <p style={{ margin: '4px 0 0' }}>{k.review[m]}</p>
+          <Source friction={friction} date={date} k={k} locale={locale} testId={`${testId}-source`} />
+          <p style={{ margin: 0 }}>{k.review[m]}</p>
+          {onOpenSource && (
+            <button type="button" data-testid={`${testId}-open-source`} onClick={onOpenSource} style={btn}>
+              {v.goalId ? k.src.openGoal : k.src.openJourney}
+            </button>
+          )}
         </div>
       )}
     </div>
   );
+}
+
+/** The record a point was read from, as it is — the person's own words in <bdi>, dates in the screen's digits. */
+function Source({ friction, date, k, locale, testId }: {
+  friction: Friction; date: (day: string) => string; k: ReturnType<typeof frictionCopy>; locale: Parameters<typeof localDigits>[0]; testId: string;
+}) {
+  const v = friction.value;
+  const day = friction.source_records[0]!.day;
+  const box: CSSProperties = { margin: 0, padding: '8px 10px', borderRadius: 10, background: C.surface2, color: C.text, listStyle: 'none' };
+  if (friction.method === 'no_steps' || friction.method === 'steps_none_ticked') {
+    return (
+      <div data-testid={testId} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        {v.stepLines && v.stepLines.length > 0 && (
+          <>
+            <span>{k.src.stepsHead}</span>
+            <ul style={box}>
+              {v.stepLines.map((t, i) => <li key={i}><span aria-hidden="true">☐ </span><bdi translate="no">{t}</bdi></li>)}
+            </ul>
+          </>
+        )}
+        <span data-testid={`${testId}-last-change`}>{fill(k.src.lastChange, { d: date(day) })}</span>
+      </div>
+    );
+  }
+  if (friction.method === 'not_yet_3_in_a_row' && v.answers) {
+    return (
+      <ul data-testid={testId} style={box}>
+        {v.answers.map((a) => <li key={a.day}>{fill(k.src.answer, { d: date(a.day) })}</li>)}
+      </ul>
+    );
+  }
+  if (friction.method === 'measure_without_followup' && v.measureLabel !== null && v.measureBefore !== null) {
+    const [a, rest = ''] = k.src.measure.split('{l}');
+    return (
+      <p data-testid={testId} style={box}>
+        {a}<bdi translate="no">{v.measureLabel}</bdi>{fill(rest, { v: localDigits(locale, v.measureBefore), d: date(day) })}
+      </p>
+    );
+  }
+  return null;
 }

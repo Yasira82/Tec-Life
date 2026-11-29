@@ -18,9 +18,17 @@
 //
 // Privacy: the two journey rules read the journey only while «keep my journey summaries» is on. The goal
 // rules read the goals only. No data → no point. Computed from live data on every load (C0: review on any
-// change, and after 7 days at most). Pure: no fetch, no storage, nothing written.
+// change, and after 7 days at most); every point passes C0's canShow before it is returned (make), so the
+// contract's freshness rule holds on every screen (owner review of #144). Pure: no fetch, no storage.
+//
+// The day on a goal rule's record is the goal's LAST CHANGE (updated_at) — the only date the goal carries
+// that a change of its steps moves. It is NOT when the friction began: a title edit moves it too, and the
+// screen labels it «last change to the goal», never as the friction's date (owner review of #144).
+//
+// Data that cannot be read never breaks a screen: an answer with no real day or an unknown value is left
+// out before anything is counted, so makeObservation never sees it (owner review of #144).
 import type { Journey } from '@/lib-client/life/journey';
-import { makeObservation, type Observation, type SourceRecord } from './observation';
+import { canShow, makeObservation, type Observation, type SourceRecord } from './observation';
 import { followedStep, localDayKey, shiftDay } from './step-week';
 import { parseSteps } from './steps';
 
@@ -35,11 +43,24 @@ export interface FrictionValue {
   stepCount: number | null;
   /** measure_without_followup: the measure's label, as the person wrote it. */
   measureLabel: string | null;
+  // What «How do we know this?» shows of the record itself (owner review of #144) — read from data already held:
+  /** Goal rules: the step lines as written (empty for no_steps). */
+  stepLines: string[] | null;
+  /** not_yet_3_in_a_row: the three answers, newest first. */
+  answers: { day: string; answer: 'NOT_YET' }[] | null;
+  /** measure_without_followup: the value recorded before the step. */
+  measureBefore: number | null;
 }
 
 export type Friction = Observation<FrictionValue> & { method: FrictionMethod };
 
 export interface FrictionGoal { id: string; title: string; description: string | null; status: string; created_at: string; updated_at: string }
+
+const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
+const isDayKey = (s: unknown): s is string =>
+  typeof s === 'string' && DAY_KEY.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+const ANSWERS = new Set(['DONE', 'PARTLY', 'NOT_YET']);
+const EMPTY = { stepLines: null, answers: null, measureBefore: null } as const;
 
 const dayOf = (iso: unknown): string | null => {
   if (typeof iso !== 'string') return null;
@@ -47,12 +68,14 @@ const dayOf = (iso: unknown): string | null => {
   return Number.isFinite(t) ? localDayKey(new Date(t)) : null;
 };
 
-function make(method: FrictionMethod, records: SourceRecord[], value: FrictionValue, now: Date): Friction {
+/** Built through C0, and only returned when C0's canShow allows it — every rule, every screen. */
+function make(method: FrictionMethod, records: SourceRecord[], value: FrictionValue, now: Date): Friction | null {
   const days = records.map((r) => r.day).sort();
-  return makeObservation<FrictionValue>({
+  const f = makeObservation<FrictionValue>({
     kind: 'friction', method, value, now, source_records: records,
     period: { from: days[0]!, to: days[days.length - 1]! },
   }) as Friction;
+  return canShow(f, now) ? f : null;
 }
 
 /** A goal's one state, or null when none of the goal rules holds (which is NOT a claim that all is well). */
@@ -62,7 +85,7 @@ export function goalFriction(goal: FrictionGoal, now: Date): Friction | null {
   if (day === null) return null;                        // no readable date → no observation (never a guess)
   const steps = parseSteps(goal.description);
   const record: SourceRecord = { kind: 'goal', id: goal.id, day };
-  const base = { goalId: goal.id, subject: goal.title, stepCount: null, measureLabel: null };
+  const base = { ...EMPTY, goalId: goal.id, subject: goal.title, stepCount: null, measureLabel: null, stepLines: steps.map((x) => x.text) };
   if (steps.length === 0) return make('no_steps', [record], base, now);
   if (steps.every((s) => !s.done)) return make('steps_none_ticked', [record], { ...base, stepCount: steps.length }, now);
   return null;
@@ -73,7 +96,10 @@ export function stepFriction(journey: Journey | null, now: Date): Friction | nul
   if (!journey?.keeping) return null;
   const entry = followedStep(journey.entries, now);
   if (!entry?.step) return null;
-  const answered = [...(entry.days ?? [])].sort((a, b) => (a.day < b.day ? 1 : -1));
+  // Only answers with a real day and a known value are counted (an unreadable one never throws).
+  const answered = (Array.isArray(entry.days) ? entry.days : [])
+    .filter((d) => d && isDayKey(d.day) && ANSWERS.has(d.answer as string))
+    .sort((a, b) => (a.day < b.day ? 1 : -1));
   const last3 = answered.slice(0, 3);
   if (last3.length < 3 || last3.some((d) => d.answer !== 'NOT_YET')) return null;
   const [a, b, c] = last3.map((d) => d.day);
@@ -81,27 +107,27 @@ export function stepFriction(journey: Journey | null, now: Date): Friction | nul
   const today = localDayKey(now);
   if (a! < shiftDay(today, -1) || a! > today) return null;
   return make('not_yet_3_in_a_row', last3.map((d) => ({ kind: 'step_day', id: entry.id, day: d.day })),
-    { goalId: null, subject: entry.step, stepCount: null, measureLabel: null }, now);
+    { ...EMPTY, goalId: null, subject: entry.step, stepCount: null, measureLabel: null, answers: last3.map((d) => ({ day: d.day, answer: 'NOT_YET' as const })) }, now);
 }
 
 /** The newest «before» value whose «after» question was never answered. */
 export function measureFriction(journey: Journey | null, now: Date): Friction | null {
   if (!journey?.keeping) return null;
-  let best: { id: string; day: string; label: string } | null = null;
+  let best: { id: string; day: string; label: string; before: number } | null = null;
   for (const e of journey.entries) {
     if (typeof e.baseline_value !== 'number' || !Number.isFinite(e.baseline_value)) continue;
     if (e.followup_status != null || e.followup_value != null) continue;   // answered, one way or another
     const label = typeof e.measure_label === 'string' && e.measure_label.trim() !== '' ? e.measure_label : null;
     const day = dayOf(e.baseline_at);
     if (label === null || day === null) continue;
-    if (!best || day > best.day) best = { id: e.id, day, label };
+    if (!best || day > best.day) best = { id: e.id, day, label, before: e.baseline_value };
   }
   if (!best) return null;
   return make('measure_without_followup', [{ kind: 'measure', id: best.id, day: best.day }],
-    { goalId: null, subject: null, stepCount: null, measureLabel: best.label }, now);
+    { ...EMPTY, goalId: null, subject: null, stepCount: null, measureLabel: best.label, measureBefore: best.before }, now);
 }
 
-/** Today's one point, by the fixed precedence — or null. */
+/** Today's one point, by the fixed precedence — or null. Every candidate has passed C0's canShow (make). */
 export function todayFriction(goals: readonly FrictionGoal[], journey: Journey | null, now: Date): Friction | null {
   const step = stepFriction(journey, now);
   if (step) return step;
