@@ -40,7 +40,7 @@ describe('the goal rules', () => {
     expect(goalFriction(goal('f', null, { updated_at: 'nope' }), NOW)).toBeNull();
   });
 
-  it('a C0 Observation: kind friction, the goal as its record, reviewed after 7 days at most', () => {
+  it('a C0 Observation: kind friction, the goal as its record, with review_at 7 days after generation', () => {
     const f = goalFriction(goal('a', null), NOW)!;
     expect(f.kind).toBe('friction');
     expect(f.source_records).toEqual([{ kind: 'goal', id: 'a', day: ago(2) }]);
