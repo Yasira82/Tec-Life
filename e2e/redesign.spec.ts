@@ -118,6 +118,45 @@ test.describe('the redesign switch', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
   });
 
+  test('Today in Arabic, Pi Browser width: one friction point — the stuck step first, «how do we know», 44×44, nothing sideways', async ({ context, page }) => {
+    await signIn(context, page, LISTED, await sign(LISTED), 'ar');
+    const key = (n: number) => { const d = new Date(Date.now() - n * 86_400_000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+    await page.route('**/api/bff/life/journey', (r) => r.fulfill(ok({ keeping: true, entries: [
+      { id: 'e1', problem: 'p', understanding: 'u', step: 'أمشي عشر دقايق بعد الغدا', step_outcome: null, created_at: new Date(Date.now() - 5 * 86_400_000).toISOString(),
+        days: [{ day: key(2), answer: 'NOT_YET' }, { day: key(1), answer: 'NOT_YET' }, { day: key(0), answer: 'NOT_YET' }] },
+    ] })));
+    await page.route('**/api/bff/life/goals', (r) => r.fulfill(ok({ goals: [
+      { id: 'g1', title: 'أتعلم البرمجة', description: null, status: 'ACTIVE', target_date: null, target_amount: null, progress: 0, created_at: new Date(Date.now() - 20 * 86_400_000).toISOString(), updated_at: new Date(Date.now() - 2 * 86_400_000).toISOString() },
+    ] })));
+    await page.goto('/app');
+    const card = page.getByTestId('today-friction');
+    await expect(card).toContainText('أين توقفت الرحلة؟');
+    await expect(card).toContainText('خطوتك «ليس بعد» ٣ أيام متتالية.');
+    await expect(page.getByTestId('today-friction')).toHaveCount(1);
+    await page.getByTestId('today-friction-note-how').click();
+    await expect(page.getByTestId('today-friction-note-records')).toContainText('يُراجَع عند أي إجابة جديدة على الخطوة.');
+    const small = await card.locator('button').evaluateAll((bs) => bs
+      .map((b) => { const r = b.getBoundingClientRect(); return { n: (b.textContent || '').trim().slice(0, 24), w: r.width, h: r.height }; })
+      .filter((x) => x.w && x.h && x.h < 43.5).map((x) => `${x.n} ${Math.round(x.w)}×${Math.round(x.h)}`));
+    expect(small).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+    // «Open My journey» lands on My journey itself: its dialog opens, showing the kept summary whose step is stuck
+    // (owner review of #144 — the destination, not only that a handler ran).
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.getByTestId('today-friction-note-open-source').click();
+    const drawer = page.getByRole('dialog');
+    await expect(drawer).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'مسيرتي' })).toBeVisible();   // the journey drawer «أنا › افتح رحلتي» opens too
+    await expect(drawer).toContainText('الخلاصات (1)');
+    await drawer.getByText('p', { exact: true }).click();                         // the kept summary the stuck step comes from
+    await expect(drawer).toContainText('أمشي عشر دقايق بعد الغدا');
+    await drawer.getByRole('button').first().click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    // My goals: the goal's one state.
+    await page.getByRole('navigation').last().getByRole('button', { name: 'أهدافي', exact: true }).click();
+    await expect(page.getByTestId('goal-priority-friction')).toContainText('لا توجد خطوات');
+  });
+
   test('My goals: the closest goal large, the others one line, the sheet — every control at least 44×44', async ({ context, page }) => {
     await signIn(context, page, LISTED, await sign(LISTED));
     await page.route('**/api/bff/life/goals', (r) => r.fulfill(ok({ goals: [

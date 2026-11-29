@@ -8,6 +8,7 @@
 // say so in their own card with a retry. Reads are the existing ones — /api/bff/life/journey,
 // /conversations, /goals — and the step's answer is the existing setStepToday: no new endpoint,
 // and the screen changes only after the server says yes.
+// C1 adds at most one friction point between the step and the closest goal, from the same reads.
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { C, goldA } from '@/lib-client/palette';
 import { useTranslation } from '@/lib/i18n';
@@ -22,6 +23,9 @@ import { stepCopy } from '@/lib/life/step-copy';
 import { todayCopy, fill } from '@/lib/life/today-copy';
 import { localDigits } from '@/lib/life/digits';
 import { closestGoal, coachState, partOfDay } from '@/lib/life/today';
+import { todayFriction } from '@/lib/life/friction';
+import { frictionCopy } from '@/lib/life/friction-copy';
+import { FrictionNote } from '../FrictionNote';
 import type { Resume } from '../../components/ProblemSession';
 
 const card: CSSProperties = {
@@ -33,11 +37,13 @@ const ANSWERS: JourneyOutcome[] = ['DONE', 'PARTLY', 'NOT_YET'];
 
 type Load<T> = { state: 'loading' } | { state: 'failed' } | { state: 'ok'; value: T };
 
-export function TodayView({ onTalk, onContinue, onGoals, onMenu }: {
+export function TodayView({ onTalk, onContinue, onGoals, onMenu, onJourney }: {
   onTalk: () => void;
   onContinue: (r: Resume) => void;
   onGoals: () => void;
   onMenu: () => void;
+  /** Opens My journey (the kept summaries and their step answers) — where a step or measure friction comes from. */
+  onJourney: () => void;
 }) {
   const { locale } = useTranslation();
   const t = todayCopy(locale);
@@ -57,6 +63,17 @@ export function TodayView({ onTalk, onContinue, onGoals, onMenu }: {
     void listConversations().then(setConvs);
   }, [loadJourney]);
 
+  // A step answered here is folded into the journey the screen holds, so the friction point is checked again
+  // on the new answer (C1: «checked again on any new answer to the step») — without a second read.
+  const onAnswered = useCallback((id: string, days: StepDay[]) => {
+    setJourney((j) => (j.state === 'ok'
+      ? { state: 'ok', value: { ...j.value, entries: j.value.entries.map((e) => (e.id === id ? { ...e, days } : e)) } }
+      : j));
+  }, []);
+
+  // One read of the goals for the screen: the closest goal and the friction point use the same list.
+  const goals = useGoals();
+
   const greet = part ? t.greet[part] : '';
   const name = me.username ? `@${me.username}` : null;
 
@@ -75,10 +92,16 @@ export function TodayView({ onTalk, onContinue, onGoals, onMenu }: {
       <section data-testid="today-step" aria-labelledby="today-step-h">
         {journey.state === 'loading' && <Skeleton h={132} />}
         {journey.state === 'failed' && <Failed text={t.failed} retry={t.retry} onRetry={loadJourney} />}
-        {journey.state === 'ok' && <StepCard journey={journey.value} />}
+        {journey.state === 'ok' && <StepCard journey={journey.value} onAnswered={onAnswered} />}
       </section>
 
-      <GoalCard onGoals={onGoals} />
+      {/* C1 — at most one friction point (owner): only once the goals AND the journey are read, so a part
+          that could not be read never makes the point wrong — it just does not appear. */}
+      {journey.state === 'ok' && !goals.loading && !goals.error && (
+        <FrictionCard goals={goals.goals} journey={journey.value} onTalk={onTalk} onGoals={onGoals} onJourney={onJourney} />
+      )}
+
+      <GoalCard goals={goals} onGoals={onGoals} />
     </div>
   );
 }
@@ -139,13 +162,15 @@ function CoachCard({ journey, known, convs, onTalk, onContinue, onMenu }: {
 }
 
 /** Today's step: the step from the newest kept conversation, answered for today. */
-function StepCard({ journey }: { journey: Journey }) {
+function StepCard({ journey, onAnswered }: { journey: Journey; onAnswered: (id: string, days: StepDay[]) => void }) {
   const { locale } = useTranslation();
   const t = todayCopy(locale);
   const c = stepCopy(locale);
   const s = sessionCopy(locale);
   const entry = journey.keeping ? followedStep(journey.entries) : null;
-  const [days, setDays] = useState<StepDay[]>(entry?.days ?? []);
+  // A row that cannot be read is left out, never allowed to break the screen (owner review of #144).
+  const [days, setDays] = useState<StepDay[]>(() => (Array.isArray(entry?.days) ? entry.days : [])
+    .filter((d): d is StepDay => !!d && typeof d.day === 'string'));
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<'idle' | 'saved' | 'failed'>('idle');
 
@@ -163,7 +188,9 @@ function StepCard({ journey }: { journey: Journey }) {
     setBusy(false);
     // Nothing on screen changes until the server has kept it.
     if (!ok) { setSaved('failed'); return; }
-    setDays((ds) => [...ds.filter((d) => d.day !== today), { day: today, answer: a }]);
+    const next = [...days.filter((d) => d.day !== today), { day: today, answer: a }];
+    setDays(next);
+    onAnswered(entry.id, next);
     setSaved('saved');
   };
 
@@ -191,11 +218,33 @@ function StepCard({ journey }: { journey: Journey }) {
   );
 }
 
+/** Today's one friction point (C1), by the fixed precedence in src/lib/life/friction.ts — or nothing. */
+function FrictionCard({ goals, journey, onTalk, onGoals, onJourney }: {
+  goals: ReturnType<typeof useGoals>['goals']; journey: Journey; onTalk: () => void; onGoals: () => void; onJourney: () => void;
+}) {
+  const { locale } = useTranslation();
+  const k = frictionCopy(locale);
+  const f = todayFriction(goals, journey, new Date());
+  if (!f) return null;
+  const action = f.method === 'not_yet_3_in_a_row' ? { label: k.action.withCoach, run: onTalk }
+    : f.method === 'measure_without_followup' ? null
+    : { label: f.method === 'no_steps' ? k.action.firstStep : k.action.openGoals, run: onGoals };
+  return (
+    <section data-testid="today-friction" aria-labelledby="today-friction-h" style={card}>
+      <div id="today-friction-h" style={eyebrow}>{k.title}</div>
+      {f.value.goalId && <div translate="no" style={{ fontSize: 15, fontWeight: 700, color: C.text }}><bdi>{f.value.subject}</bdi></div>}
+      {/* The source: a goal opens My goals; a step or a measure opens My journey — both the person's own screens. */}
+      <FrictionNote friction={f} testId="today-friction-note" action={action?.label} onAction={action?.run}
+        onOpenSource={f.value.goalId ? onGoals : onJourney} />
+    </section>
+  );
+}
+
 /** The goal closest to done — a way into My goals, not a second goals screen. */
-function GoalCard({ onGoals }: { onGoals: () => void }) {
+function GoalCard({ goals: read, onGoals }: { goals: ReturnType<typeof useGoals>; onGoals: () => void }) {
   const { locale } = useTranslation();
   const t = todayCopy(locale);
-  const { goals, loading, error, reload } = useGoals();
+  const { goals, loading, error, reload } = read;
   const g = closestGoal(goals);
 
   let body: ReactNode;
