@@ -233,6 +233,9 @@ describe('complete readings only (owner review of #136)', () => {
     ['an invalid sent_at', { ...SENT, sent_at: 'not a date' }],
     ['no sent_at and an invalid created_at', { status: 'SENT', amount: '3', created_at: 'yesterday-ish' }],
     ['an empty sent_at', { ...SENT, sent_at: '' }],
+    ['a Date.parse-compatible sent_at that is not ISO', { ...SENT, sent_at: 'Oct 2 2026' }],
+    ['an impossible calendar date', { ...SENT, sent_at: '2026-02-30T10:00:00Z' }],
+    ['an invalid timezone offset', { ...SENT, sent_at: '2026-10-02T10:00:00+15:00' }],
   ])('cash flow in: %s → unreadable, never dropped from the total', async (_n, row) => {
     const d = await flowWith(OK_PAYS, { payouts: [SENT, row] });
     expect(d.in).toBeNull();
@@ -240,7 +243,17 @@ describe('complete readings only (owner review of #136)', () => {
     expect(d.net).toBeNull();
   });
 
-  it('cash flow in: below the cap, every SENT row readable → complete', async () => {
+  it('cash flow in: an offset is kept — 1 Nov 01:00 +02:00 is 31 Oct 23:00 UTC, so it is October\u2019s', async () => {
+    const d = await flowWith(OK_PAYS, { payouts: [{ ...SENT, amount: '7', sent_at: '2026-11-01T01:00:00+02:00' }] });
+    expect(d.in.total).toBe('7');
+  });
+
+  it('cash flow in: no sent_at → created_at is used, and must be a real instant too', async () => {
+    const d = await flowWith(OK_PAYS, { payouts: [{ status: 'SENT', amount: '6', created_at: '2026-10-09T08:00:00.000Z' }] });
+    expect(d.in.total).toBe('6');
+  });
+
+    it('cash flow in: below the cap, every SENT row readable → complete', async () => {
     const d = await flowWith(OK_PAYS, { payouts: [SENT, { ...SENT, amount: '2', sent_at: '2026-10-20T00:00:00Z' }, { ...SENT, sent_at: '2026-09-30T23:59:59Z' }] });
     expect(d.in_status).toBeNull();
     expect(d.in.total).toBe('5');

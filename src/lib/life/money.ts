@@ -191,11 +191,35 @@ export interface PayoutRow { status?: unknown; amount?: unknown; sent_at?: unkno
 /** commerce-service `payouts/mine` returns at most this many (payout.service.ts `listMine`). */
 export const PAYOUTS_READ_CAP = 200;
 
-/** A real point in time, as an ISO string — or null when the value is not one. */
-function isoInstant(v: unknown): string | null {
-  if (typeof v !== 'string' || v.trim() === '') return null;
-  const t = Date.parse(v);
-  return Number.isFinite(t) ? new Date(t).toISOString() : null;
+/**
+ * The one timestamp shape accepted for a payout (owner review of #137). commerce-service returns Prisma rows
+ * as they are, with no serializer of its own, so a DateTime reaches JSON through Date.prototype.toISOString():
+ * `2026-10-02T10:00:00.000Z`. Accepted: that ISO 8601 form — date, `T`, time to the second, optional
+ * fraction (1–3 digits), and `Z` or an explicit `±HH:MM` offset. NOT accepted, though Date.parse takes them:
+ * `Oct 2 2026`, `2026-10-02` (no time), `2026-10-02 10:00:00` (no T), `2026-02-30T…` (rolled to 2 March),
+ * `…T24:00:00Z`, a leap second, an offset beyond ±14:00 or with minutes ≥ 60.
+ */
+const ISO_INSTANT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?(Z|([+-])(\d{2}):(\d{2}))$/;
+
+/** A real instant in the accepted shape, normalized to UTC ISO — or null when the value is not one. */
+export function isoInstant(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const m = ISO_INSTANT.exec(v);
+  if (!m) return null;
+  const [y, mo, d, h, mi, sec] = [m[1], m[2], m[3], m[4], m[5], m[6]].map(Number) as [number, number, number, number, number, number];
+  const ms = m[7] ? Number(m[7].padEnd(3, '0')) : 0;
+  if (h > 23 || mi > 59 || sec > 59) return null;
+  // The calendar date must be the one written: Date.UTC rolls 30 February into March; refuse it instead.
+  const local = Date.UTC(y, mo - 1, d, h, mi, sec, ms);
+  const back = new Date(local);
+  if (back.getUTCFullYear() !== y || back.getUTCMonth() !== mo - 1 || back.getUTCDate() !== d) return null;
+  let offsetMin = 0;
+  if (m[8] !== 'Z') {
+    const oh = Number(m[10]); const om = Number(m[11]);
+    if (om > 59 || oh * 60 + om > 14 * 60) return null;
+    offsetMin = (m[9] === '-' ? -1 : 1) * (oh * 60 + om);
+  }
+  return new Date(local - offsetMin * 60_000).toISOString();
 }
 
 /**

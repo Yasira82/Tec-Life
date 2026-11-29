@@ -156,3 +156,36 @@ describe('readPayoutsIn — the newest 200, never a cut list read as complete', 
     expect(r).toEqual({ kind: 'complete', side: { total: '0', lines: [] } });
   });
 });
+
+// Owner review of #137 — a payout timestamp is accepted only in the shape commerce actually sends.
+import { isoInstant } from '@/lib/life/money';
+
+describe('isoInstant — strict ISO 8601, a real calendar instant', () => {
+  it.each([
+    ['2026-10-02T10:00:00.000Z', '2026-10-02T10:00:00.000Z'],      // what commerce sends (toISOString)
+    ['2026-10-02T10:00:00Z', '2026-10-02T10:00:00.000Z'],
+    ['2026-10-02T10:00:00.5Z', '2026-10-02T10:00:00.500Z'],
+    ['2026-11-01T01:00:00+02:00', '2026-10-31T23:00:00.000Z'],      // an offset, kept by converting to UTC
+    ['2026-10-31T22:30:00-05:30', '2026-11-01T04:00:00.000Z'],
+    ['2028-02-29T00:00:00Z', '2028-02-29T00:00:00.000Z'],           // a real leap day
+    ['2026-10-02T10:00:00+14:00', '2026-10-01T20:00:00.000Z'],
+  ])('%s → %s', (raw, iso) => { expect(isoInstant(raw)).toBe(iso); });
+
+  it.each([
+    ['not a date', 'nope'], ['empty', ''], ['a number', 1727863200000], ['null', null],
+    ['Date.parse-compatible, not ISO', 'Oct 2 2026'],
+    ['RFC 2822', 'Fri, 02 Oct 2026 10:00:00 GMT'],
+    ['a date with no time', '2026-10-02'],
+    ['no T', '2026-10-02 10:00:00Z'],
+    ['no zone', '2026-10-02T10:00:00'],
+    ['30 February (Date.parse rolls it into March)', '2026-02-30T10:00:00Z'],
+    ['29 February in a common year', '2026-02-29T00:00:00Z'],
+    ['month 13', '2026-13-01T00:00:00Z'],
+    ['hour 24', '2026-10-02T24:00:00Z'],
+    ['a leap second', '2026-10-02T23:59:60Z'],
+    ['an offset beyond +14:00', '2026-10-02T10:00:00+15:00'],
+    ['offset minutes ≥ 60', '2026-10-02T10:00:00+02:60'],
+    ['an offset with no colon', '2026-10-02T10:00:00+0200'],
+    ['too many fraction digits', '2026-10-02T10:00:00.1234Z'],
+  ])('%s → null', (_name, raw) => { expect(isoInstant(raw)).toBeNull(); });
+});
