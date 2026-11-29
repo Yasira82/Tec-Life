@@ -22,6 +22,7 @@ import { C } from '@/lib-client/palette';
 import { useTranslation } from '@/lib/i18n';
 import { useCashflow } from '@/lib-client/life/useLife';
 import { appLabel } from '../../components/Money';
+import { Fold } from '../Fold';
 import { cashflowCopy } from '@/lib/life/cashflow-copy';
 import { mirrorCopy } from '@/lib/life/mirror-copy';
 import { fill } from '@/lib/life/today-copy';
@@ -82,13 +83,12 @@ export function MirrorMoney() {
         {partial && <p data-testid="money-partial-why" style={muted}>{k.partialWhy}</p>}
         {unread && <button type="button" data-testid="money-retry" onClick={reload} style={btn}>{m.retry}</button>}
         {(view.in?.byApp.length || view.out?.byApp.length) ? (
-          <details data-testid="money-by-app">
-            <summary style={{ minHeight: 44, display: 'flex', alignItems: 'center', cursor: 'pointer', color: C.text, fontSize: 13.5 }}>{k.byApp}</summary>
+          <Fold testId="money-by-app" label={k.byApp}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {view.in && view.in.byApp.length > 0 && <Apps title={k.inLabel} side={view.in} id="money-in-apps" other={other} pi={pi} />}
               {view.out && view.out.byApp.length > 0 && <Apps title={k.outLabel} side={view.out} id="money-out-apps" other={other} pi={pi} />}
             </div>
-          </details>
+          </Fold>
         ) : null}
         <p style={muted}>{k.rewards}</p>
         <p style={muted}>{k.source}</p>
