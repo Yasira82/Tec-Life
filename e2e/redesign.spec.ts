@@ -421,6 +421,51 @@ test.describe('the redesign switch', () => {
     expect(small).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
   });
+  test('Life Memory: a summary deleted from My journey is gone from My mirror on return; with keeping off, goals and self are never read (owner review of #143)', async ({ context, page }) => {
+    await signIn(context, page, LISTED, await sign(LISTED));
+    let entries: Record<string, unknown>[] = [
+      { id: 'e1', problem: 'Phone at night', understanding: 'u', step: null, step_outcome: null, created_at: new Date(Date.now() - 3 * 86_400_000).toISOString(), helped: 'A walk right after lunch' },
+    ];
+    let keeping = true;
+    const reads: string[] = [];
+    await page.route('**/api/bff/life/journey', (r) => r.fulfill(ok({ keeping, entries })));
+    await page.route('**/api/bff/life/journey/e1', (r) => {
+      if (r.request().method() === 'DELETE') { entries = entries.filter((e) => e.id !== 'e1'); return r.fulfill(ok({ removed: true })); }
+      return r.fulfill(ok({}));
+    });
+    await page.route('**/api/bff/life/goals', (r) => { reads.push('goals'); return r.fulfill(ok({ goals: [] })); });
+    await page.route('**/api/bff/life/self', (r) => { reads.push('self'); return r.fulfill(ok({ keeping, statement: null, updated_at: null })); });
+    await page.goto('/app');
+    const nav = page.getByRole('navigation').last();
+    await nav.getByRole('button', { name: 'My mirror', exact: true }).click();
+    await expect(page.getByTestId('memory-item-helped')).toContainText('A walk right after lunch');
+
+    // Delete it from My journey (Me › Open my journey), the way a person does.
+    await nav.getByRole('button', { name: 'Me', exact: true }).click();
+    await page.getByRole('button', { name: 'Open my journey' }).click();
+    const drawer = page.getByRole('dialog');
+    await drawer.getByText('Phone at night').click();
+    await drawer.getByRole('button', { name: 'Delete', exact: true }).click();
+    await drawer.getByRole('button', { name: 'Tap again to delete' }).click();
+    await expect(drawer.getByText('Phone at night')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    await nav.getByRole('button', { name: 'My mirror', exact: true }).click();
+    await expect(page.getByTestId('mirror-memory')).toBeVisible();
+    await expect(page.getByTestId('memory-item-helped')).toHaveCount(0);
+    await expect(page.getByTestId('mirror-memory')).not.toContainText('A walk right after lunch');
+
+    // Keeping off: the memory says so, and the goals and «I'm becoming…» are not requested at all.
+    keeping = false;
+    await nav.getByRole('button', { name: 'Me', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Open my journey' })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    reads.length = 0;                                   // count only what My mirror requests
+    await nav.getByRole('button', { name: 'My mirror', exact: true }).click();
+    await expect(page.getByTestId('memory-off')).toBeVisible();
+    expect(reads).toEqual([]);
+  });
+
   test('My mirror in Arabic, Pi Browser width: Life Memory — newest first, obstacles collapsed, the filter, 44×44, nothing sideways', async ({ context, page }) => {
     await signIn(context, page, LISTED, await sign(LISTED), 'ar');
     const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();

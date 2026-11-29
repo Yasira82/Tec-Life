@@ -5,7 +5,10 @@
 // from reads the app already makes: the journey (passed in by MirrorView, which already reads it), the goals
 // and «I'm becoming…» (read here). Nothing is written, nothing is kept on the device, no new route.
 //
-//   • «Keep my journey summaries» off → only that sentence; no item at all, goals included;
+//   • «Keep my journey summaries» off → only that sentence; no item at all, goals included — and the goals and
+//     «I'm becoming…» are not even READ: they are requested only once the journey is read and keeping is on
+//     (owner review of #143: less data is safer than data fetched and not shown). «I'm becoming…» carries its
+//     own `keeping` (the same JOURNEY consent, in the service): when it says off, the sentence is not shown;
 //   • words shown exactly as written: `<bdi translate="no">`, never trimmed, summarised or joined;
 //   • obstacles collapsed by default — the person opens each one;
 //   • a measure: both numbers the person's, with «we don't say the step caused the difference»;
@@ -50,7 +53,7 @@ export function MemoryView({ journey, journeyState, onRetryJourney }: {
   const k = memoryCopy(locale);
   const m = mirrorCopy(locale);
   const [goals, setGoals] = useState<Part<Goals>>({ state: 'loading' });
-  const [self, setSelf] = useState<Part<{ statement: string | null; updated_at: string | null }>>({ state: 'loading' });
+  const [self, setSelf] = useState<Part<{ keeping: boolean; statement: string | null; updated_at: string | null }>>({ state: 'loading' });
   const [filter, setFilter] = useState<MemoryFilter>('all');
   const [shown, setShown] = useState(PAGE);
   const asked = useRef(0);
@@ -59,16 +62,22 @@ export function MemoryView({ journey, journeyState, onRetryJourney }: {
     const n = ++asked.current;
     setGoals({ state: 'loading' }); setSelf({ state: 'loading' });
     void readGoals().then((g) => { if (n === asked.current) setGoals(g ? { state: 'ok', value: g } : { state: 'failed' }); });
-    void readSelf().then((s) => { if (n === asked.current) setSelf(s ? { state: 'ok', value: { statement: s.statement, updated_at: s.updated_at ?? null } } : { state: 'failed' }); });
+    void readSelf().then((s) => { if (n === asked.current) setSelf(s ? { state: 'ok', value: { keeping: s.keeping, statement: s.statement, updated_at: s.updated_at ?? null } } : { state: 'failed' }); });
   }, []);
-  useEffect(() => { load(); }, [load]);
+  // Read the goals and «I'm becoming…» ONLY once the journey is read and keeping is on (owner review of #143).
+  const keeping = journeyState === 'ok' && journey?.keeping === true;
+  useEffect(() => { if (keeping) load(); }, [keeping, load]);
 
   const memory = useMemo(() => {
-    if (journeyState !== 'ok' || !journey || goals.state === 'loading' || self.state === 'loading') return null;
+    if (journeyState !== 'ok' || !journey) return null;
+    // Keeping off: built from the journey alone, which returns nothing — the goals and self were never read.
+    if (!journey.keeping) return buildMemory({ journey, goals: [], self: null, now: new Date() });
+    if (goals.state === 'loading' || self.state === 'loading') return null;
     return buildMemory({
       journey, now: new Date(),
       goals: goals.state === 'ok' ? goals.value : [],
-      self: self.state === 'ok' ? self.value : null,
+      // «I'm becoming…» shown only when its own keeping says on, too.
+      self: self.state === 'ok' && self.value.keeping ? self.value : null,
     });
   }, [journey, journeyState, goals, self]);
 

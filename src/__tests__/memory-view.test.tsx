@@ -155,6 +155,41 @@ describe('privacy and honesty', () => {
   });
 });
 
+describe('nothing is read that will not be shown (owner review of #143)', () => {
+  it('JOURNEY off → the goals and «I’m becoming…» are never requested', async () => {
+    view({ keeping: false, entries: J.entries });
+    await screen.findByTestId('memory-off');
+    await new Promise((r) => setTimeout(r, 30));
+    expect(calls).toEqual([]);
+  });
+
+  it('while the journey is loading or could not be read → nothing is requested', async () => {
+    view(null, 'loading');
+    await new Promise((r) => setTimeout(r, 30));
+    cleanup();
+    view(null, 'failed');
+    await screen.findByTestId('memory-failed');
+    await new Promise((r) => setTimeout(r, 30));
+    expect(calls).toEqual([]);
+  });
+
+  it('once the journey is read with keeping on → read, once each', async () => {
+    const r = view(null, 'loading');
+    expect(calls).toEqual([]);
+    r.rerender(<MemoryView journey={J} journeyState="ok" onRetryJourney={vi.fn()} />);
+    await screen.findByTestId('memory-list');
+    expect(calls.map((c) => c.url).sort()).toEqual(['/api/bff/life/goals', '/api/bff/life/self']);
+  });
+
+  it('«I’m becoming…» whose own keeping says off is not shown', async () => {
+    self = () => ok({ keeping: false, statement: 'I am someone who runs my time', updated_at: at('2026-11-04') });
+    view();
+    await screen.findByTestId('memory-list');
+    expect(screen.queryByTestId('memory-item-becoming')).toBeNull();
+    expect(screen.getByTestId('mirror-memory').textContent).not.toContain('runs my time');
+  });
+});
+
 describe('Arabic', () => {
   it('Arabic words and digits in what Life writes; the person’s words untouched', async () => {
     localStorage.setItem('tec_locale', 'ar');
