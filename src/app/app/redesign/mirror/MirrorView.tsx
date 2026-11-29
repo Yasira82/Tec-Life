@@ -10,7 +10,7 @@
 // screen is inferred — every line is a count or the person's own words, with its date.
 //
 // Reads are the existing ones: /api/bff/life/trajectory (per period) and /api/bff/life/journey; under «Month»
-// also /api/bff/life/cashflow (MirrorMoney — A2).
+// also /api/bff/life/cashflow (MirrorMoney — A2). Life Memory (B1) adds /api/bff/life/goals and /api/bff/life/self.
 // Each part loads and fails on its own, with its own retry; Analytics is not read.
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { C, goldA } from '@/lib-client/palette';
@@ -22,6 +22,7 @@ import { fill } from '@/lib/life/today-copy';
 import { mirrorCopy, type MirrorCopy } from '@/lib/life/mirror-copy';
 import { localDigits } from '@/lib/life/digits';
 import { MirrorMoney } from './MirrorMoney';
+import { MemoryView } from './MemoryView';
 import { Fold } from '../Fold';
 import {
   PERIODS, PERIOD_DAYS, GATE, checkGate, evidenceIn, ownLessons, stepDaysDone, stepWeek, summariesIn,
@@ -125,6 +126,14 @@ export function MirrorView({ onTalk }: { onTalk: () => void }) {
       {/* Cash flow under «Month» only (A2 — owner, 2026-11-28): its own section, because its numbers come from
           the payment service and Commerce, not from Life — the line above says «every number here comes from Life». */}
       {period === 'month' && <MirrorMoney />}
+
+      {/* B1 — Life Memory (approved Mockup 2: what happened, then the memory, then the weekly discovery).
+          Not period-bound: everything the person recorded. It uses the journey this screen already read. */}
+      <MemoryView
+        journey={journey.state === 'ok' ? journey.value : null}
+        journeyState={journey.state === 'ok' && !today ? 'loading' : journey.state}
+        onRetryJourney={loadJourney}
+      />
 
       <section data-testid="mirror-learned" aria-labelledby="mirror-q2">
         <h2 id="mirror-q2" style={h2}>{m.q2}</h2>

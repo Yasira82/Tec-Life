@@ -162,14 +162,23 @@ export function setMemory(id: string, m: MemoryDraft): Promise<JourneyEntry | nu
 }
 
 /** "Who I am becoming" — one sentence, the person's own (owner, 2026-10-23). Null when unreadable. */
-export interface Self { keeping: boolean; statement: string | null }
+export interface Self {
+  keeping: boolean; statement: string | null;
+  /** When it was last written (ISO), as the service returns it; null when absent or unreadable. B1 dates it with this. */
+  updated_at?: string | null;
+}
+const selfOf = (d: Partial<Self>): Self => ({
+  keeping: d.keeping === true,
+  statement: typeof d.statement === 'string' ? d.statement : null,
+  updated_at: typeof d.updated_at === 'string' && Number.isFinite(Date.parse(d.updated_at)) ? d.updated_at : null,
+});
 
 export async function readSelf(): Promise<Self | null> {
   try {
     const res = await fetch('/api/bff/life/self', { credentials: 'include', cache: 'no-store' });
     if (!res.ok) return null;
     const d = (await res.json() as { data?: Partial<Self> })?.data;
-    return d ? { keeping: d.keeping === true, statement: typeof d.statement === 'string' ? d.statement : null } : null;
+    return d ? selfOf(d) : null;
   } catch {
     return null;
   }
@@ -181,7 +190,7 @@ export async function setSelf(statement: string): Promise<Self | null> {
     const res = await fetch('/api/bff/life/self', put({ statement }));
     if (!res.ok) return null;
     const d = (await res.json() as { data?: Partial<Self> })?.data;
-    return d ? { keeping: d.keeping === true, statement: typeof d.statement === 'string' ? d.statement : null } : null;
+    return d ? selfOf(d) : null;
   } catch {
     return null;
   }
