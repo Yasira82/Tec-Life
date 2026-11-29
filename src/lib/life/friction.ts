@@ -17,9 +17,12 @@
 // A goal has at most one state; its two rules cannot both hold.
 //
 // Privacy: the two journey rules read the journey only while «keep my journey summaries» is on. The goal
-// rules read the goals only. No data → no point. Computed from live data on every load (C0: review on any
-// change, and after 7 days at most); every point passes C0's canShow before it is returned (make), so the
-// contract's freshness rule holds on every screen (owner review of #144). Pure: no fetch, no storage.
+// rules read the goals only. No data → no point. Recomputed from the records just read on every load
+// and on every new step answer: that recomputation is the review (C0, owner decision 29 Nov 2026) — a change
+// to the records changes or removes the point at once. Each point's review_at is generated_at + 7 days for
+// that computation only; it is NOT a deadline across visits, and nothing here claims the point stops after
+// 7 days (no first-seen date is kept — a separate decision). Every point passes C0's canShow before it is
+// returned (make), so a point held past its review_at is never shown. Pure: no fetch, no storage.
 //
 // The day on a goal rule's record is the goal's LAST CHANGE (updated_at) — the only date the goal carries
 // that a change of its steps moves. It is NOT when the friction began: a title edit moves it too, and the

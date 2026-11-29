@@ -9,7 +9,8 @@
 //   evidence_count   the number of INDEPENDENT DAYS behind it;
 //   display_readiness 'not_enough' | 'preliminary' — whether, and how cautiously, it may be SHOWN (below);
 //   generated_at     when it was computed;
-//   review_at        when it stops being current (Patterns and Friction: 7 days); Memory has none.
+//   review_at        generated_at + 7 days for Patterns and Friction, null for Memory — an indicative date
+//                    bound to THIS computation, not a deadline kept across visits (below).
 // A Pattern also carries `group_days`: the independent days in each compared group, for the screen to show.
 //
 // Every count is COMPUTED HERE FROM THE RECORDS, never passed in (owner review of #135): a caller cannot
@@ -33,6 +34,17 @@
 //     insufficient · unknown) are untouched, and none of those words is a value here;
 //   • it never enters scoring, ranking, a verdict or any automated decision (display-readiness.test.ts fails
 //     if any module but this one reads it).
+//
+// review_at — what it guarantees, and what it does not (owner decision, 29 Nov 2026, review of #144):
+//   • It is computed from generated_at, so every computation has its own. canShow refuses an observation
+//     past it: a value that is HELD (in memory, or one day in a cache) cannot be shown as current forever.
+//   • A screen that recomputes from the records it has just read makes a NEW observation with a NEW review_at.
+//     That recomputation IS the review: it reads the current records, so a change to them changes or removes
+//     the point at once.
+//   • It is NOT a deadline that runs across visits: nothing records when an observation was first seen, so
+//     nothing can say «shown for 7 days, now stop». No screen or text claims that it does.
+//   • Keeping a first-observed date (first_observed_at) and a fixed review deadline across visits needs a
+//     place to keep it — storage or a backend field — and is left to a separate architectural decision.
 //
 // Pure: no clock of its own, no storage. Nothing here keeps a copy of the person's words.
 // No screen uses it yet: the screens come in their own PRs.
@@ -97,7 +109,7 @@ export interface Observation<T = unknown> {
 
 /** The owner's minimum for a comparison: 5 valid, independent days in EVERY group (not 4). */
 export const PATTERN_MIN_DAYS_PER_GROUP = 5;
-/** Patterns and Friction stop being current after this many days; a change re-computes them sooner. */
+/** review_at = generated_at + this many days, for Patterns and Friction — per computation (see review_at above). */
 export const REVIEW_AFTER_DAYS = 7;
 
 const DAY_MS = 86_400_000;
@@ -145,7 +157,7 @@ export function displayReadiness(groupDays: readonly number[]): DisplayReadiness
   return groupDays.length >= 2 && groupDays.every((n) => n >= PATTERN_MIN_DAYS_PER_GROUP) ? 'preliminary' : 'not_enough';
 }
 
-/** When an observation of this kind stops being current; null for Memory. */
+/** This computation's review time: generated_at + REVIEW_AFTER_DAYS; null for Memory. Not kept across visits. */
 export function reviewAt(kind: ObservationKind, generatedAt: Date): string | null {
   if (!isValidDate(generatedAt)) throw new Error('observation: generated_at is not a real time');
   return kind === 'memory' ? null : new Date(generatedAt.getTime() + REVIEW_AFTER_DAYS * DAY_MS).toISOString();

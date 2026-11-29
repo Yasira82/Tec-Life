@@ -155,7 +155,7 @@ describe('method — a closed list, each with its definition in plain words', ()
 });
 
 describe('review and expiry', () => {
-  it('Patterns and Friction expire after 7 days; Memory never', () => {
+  it('each computation of a Pattern or Friction carries generated_at + 7 days; Memory none', () => {
     expect(REVIEW_AFTER_DAYS).toBe(7);
     expect(reviewAt('pattern', NOW)).toBe('2026-12-05T10:00:00.000Z');
     expect(reviewAt('friction', NOW)).toBe('2026-12-05T10:00:00.000Z');

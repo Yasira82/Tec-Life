@@ -9,6 +9,8 @@ import { canShow } from '@/lib/life/observation';
 import { frictionCopy } from '@/lib/life/friction-copy';
 import type { Journey, JourneyEntry, JourneyOutcome } from '@/lib-client/life/journey';
 import { localDayKey, shiftDay } from '@/lib/life/step-week';
+import { LOCALES } from '@/lib/i18n/locales';
+const LOCS = LOCALES.map((l) => l.code);
 
 const NOW = new Date('2026-11-29T15:00:00');
 const TODAY = localDayKey(NOW);
@@ -151,6 +153,36 @@ describe('the record itself, for «How do we know this?» (owner review of #144)
     for (const f of [goalFriction(goal('a', null), NOW), stepFriction(J([stepEntry([[2, 'NOT_YET'], [1, 'NOT_YET'], [0, 'NOT_YET']])]), NOW), todayFriction([goal('a', null)], null, NOW)]) {
       expect(f).not.toBeNull();
       expect(canShow(f!, NOW)).toBe(true);
+    }
+  });
+});
+
+describe('review_at: per computation, the recomputation is the review (owner decision, 29 Nov 2026)', () => {
+  const later = new Date(NOW.getTime() + 3 * 86_400_000);
+  it('a recomputation is a new observation: its own generated_at, and review_at = generated_at + 7 days', () => {
+    const g = goal('a', null);
+    const first = goalFriction(g, NOW)!;
+    const again = goalFriction(g, later)!;
+    expect(first.generated_at).toBe(NOW.toISOString());
+    expect(again.generated_at).toBe(later.toISOString());
+    expect(Date.parse(again.review_at!) - Date.parse(again.generated_at)).toBe(7 * 86_400_000);
+  });
+
+  it('it reads the current records: a change removes the point at once, with no wait for review_at', () => {
+    expect(goalFriction(goal('a', null), NOW)).not.toBeNull();
+    expect(goalFriction(goal('a', '- [ ] one\n- [x] two'), NOW)).toBeNull();
+    expect(stepFriction(J([stepEntry([[2, 'NOT_YET'], [1, 'NOT_YET'], [0, 'DONE']])]), NOW)).toBeNull();
+  });
+
+  it('a point HELD past its own review_at is not shown (canShow)', () => {
+    const held = goalFriction(goal('a', null), NOW)!;
+    expect(canShow(held, new Date(NOW.getTime() + 7 * 86_400_000))).toBe(false);
+    expect(canShow(held, new Date(NOW.getTime() + 6 * 86_400_000))).toBe(true);
+  });
+
+  it('no screen text claims a number of days for the review, in any language', () => {
+    for (const loc of LOCS) {
+      for (const t of Object.values(frictionCopy(loc).review)) expect(t).not.toMatch(/[0-9٠-٩۰-۹]/);
     }
   });
 });
