@@ -189,3 +189,44 @@ describe('isoInstant — strict ISO 8601, a real calendar instant', () => {
     ['too many fraction digits', '2026-10-02T10:00:00.1234Z'],
   ])('%s → null', (_name, raw) => { expect(isoInstant(raw)).toBeNull(); });
 });
+
+// Owner review of #136 — the caps are read strictly; a missing or malformed list is never an empty budget.
+import { plainDecimal, readCaps } from '@/lib/life/money';
+
+describe('plainDecimal — what String(Prisma.Decimal) really sends, written out exactly', () => {
+  it.each([
+    ['40', '40'], ['12.5', '12.5'], ['12.50', '12.5'], ['007', '7'],
+    ['1e-8', '0.00000001'], ['1e-7', '0.0000001'], ['1.5e-7', '0.00000015'], ['2.5E+3', '2500'], ['1e2', '100'],
+    ['1000000000.12345678', '1000000000.12345678'],
+  ])('%s → %s', (raw, plain) => { expect(plainDecimal(raw)).toBe(plain); });
+  it.each([[40], [null], [''], ['abc'], ['-1'], ['1,5'], ['.5'], ['1e'], ['Infinity'], ['0x10']])('%j → null', (raw) => {
+    expect(plainDecimal(raw)).toBeNull();
+  });
+});
+
+describe('readCaps — exactly a list of valid caps, or null', () => {
+  const cap = (o: Record<string, unknown> = {}) => ({ category: 'ecommerce', cap_pi: '40', updated_at: '2026-10-01T00:00:00.000Z', ...o });
+  it('a valid answer is unchanged (cap_pi as the plain decimal)', () => {
+    expect(readCaps({ period: '2026-10', caps: [cap(), cap({ category: 'assets', cap_pi: '1e-8' })] })).toEqual([
+      { category: 'ecommerce', cap_pi: '40', updated_at: '2026-10-01T00:00:00.000Z' },
+      { category: 'assets', cap_pi: '0.00000001', updated_at: '2026-10-01T00:00:00.000Z' },
+    ]);
+  });
+  it('a real [] is a valid empty budget', () => { expect(readCaps({ period: '2026-10', caps: [] })).toEqual([]); });
+  it.each([
+    ['caps missing', { period: '2026-10' }],
+    ['caps null', { caps: null }],
+    ['caps not an array', { caps: {} }],
+    ['not an object at all', null],
+    ['an item that is not an object', { caps: ['x'] }],
+    ['no category', { caps: [cap({ category: undefined })] }],
+    ['a category that is not a slug', { caps: [cap({ category: 'Ecommerce App' })] }],
+    ['a duplicated category', { caps: [cap(), cap()] }],
+    ['cap_pi a number, not a string', { caps: [cap({ cap_pi: 40 })] }],
+    ['cap_pi not an amount', { caps: [cap({ cap_pi: 'forty' })] }],
+    ['cap_pi zero', { caps: [cap({ cap_pi: '0' })] }],
+    ['cap_pi with more than 8 decimals', { caps: [cap({ cap_pi: '1e-9' })] }],
+    ['cap_pi beyond the service’s 12 integer digits', { caps: [cap({ cap_pi: '1e12' })] }],
+    ['cap_pi missing', { caps: [cap({ cap_pi: undefined })] }],
+  ])('%s → null', (_n, data) => { expect(readCaps(data)).toBeNull(); });
+});
