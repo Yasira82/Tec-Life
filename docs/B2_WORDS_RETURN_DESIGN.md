@@ -86,22 +86,25 @@ The sentence itself lives only in the journey entry, in one of six fields: `help
 
    | Guarantee | How |
    |---|---|
-   | **Lock** | The first statement takes the person's advisory key **shared**, the same lock as every batch-1 write. A deletion of this person (exclusive) and the reset never overlap; a change of kinds (also a `personWrite`) is not blocked by it, which is why the next row re-reads |
+   | **Lock** | The first statement takes the person's advisory key **shared**, the same lock as every batch-1 write. A deletion of this person (exclusive) and the reset never overlap. A change of kinds also takes it shared, so the advisory key alone does not order the two — the **Kinds** row does |
    | **Deletion in progress** | After the lock, the deletion guard is asked again (`assertServing`, Layer 2). Open or held → 503 and nothing written |
    | **Consent** | `WORDS_RETURN` is re-read **inside** the transaction, after the lock. Not granted → 409 and nothing written |
-   | **Kinds** | The chosen kinds are read from `life_words_settings` **inside** the transaction, after the lock and the consent check. The value the screen held is never used. The «Kinds» race is pinned below and tested (§6) |
+   | **Kinds** | The chosen kinds are read from `life_words_settings` **inside** the transaction, after the lock and the consent check, with `SELECT … FOR UPDATE` on the person's settings row. The value the screen held is never used. A change of kinds writes that same row, so the two are serialized on it (below) |
    | **Deletes** | `life_words_hidden` WHERE `user_id` = the person AND `kind` IN the kinds just read · `life_memory_answers` WHERE `user_id` = the person AND `kind` IN the kinds just read AND `answer` = `NO_LONGER_USEFUL`. No chosen kinds → nothing deleted, still audited with zero counts |
    | **Untouched** | `STILL_USEFUL` answers, every row of an unchosen kind, the consent, the chosen kinds |
    | **Audit** | One `life.words.reset` row **in the same transaction**: `{ hidden: n, no_longer_useful: m }`, never an entry id, a kind's sentence or a word |
    | **Failure** | Any statement failing (a delete or the audit row) throws and the whole transaction **rolls back**: nothing deleted, nothing audited, and the screen is told it failed |
 
-   **The kinds race, pinned.** A change of kinds and a reset can overlap; both are shared-lock writes, so
-   READ COMMITTED decides. A reset reads the kinds committed when its kinds statement runs:
-   - a change committed **before** that statement → the reset uses the new kinds;
-   - a change committed **after** it → the reset used the kinds the person had when they pressed it, which is
-     what the confirmation told them.
+   **The kinds race, pinned — serialized on the settings row.** `PUT /words/settings` updates the person's
+   settings row, which takes that row's lock until its transaction ends; the reset reads the row `FOR UPDATE`.
+   - A change **in flight** when the reset reads → the reset **waits** for it to commit, then reads (READ
+     COMMITTED) and uses the **new** kinds.
+   - A reset that read first → the change waits until the reset has committed; the reset used the kinds the
+     person had when they pressed it, which is what the confirmation told them.
+   - No settings row yet → no chosen kinds → nothing to reset (zero counts, audited).
 
-   Either way the reset is consistent with one committed set of kinds, never a mixture.
+   Either way the reset uses exactly one committed set of kinds, the latest at the moment it reads them —
+   never a value from the screen, never a mixture.
 
    **Why an endpoint and not a loop of the existing `DELETE` calls:** a loop that fails halfway leaves half the
    sentences reset, and the screen cannot say which half.
@@ -249,9 +252,12 @@ UTC (e.g. UTC+3):
   - the lock seen in `pg_locks`; a deletion of the person waits for it, and it waits for that deletion;
   - **the audit row made to fail → nothing deleted** (full rollback);
   - **kinds changed at the same time** (paused at the seam, as in batch 1's race tests):
-    - the change commits before the reset reads its kinds → the new kinds are reset;
-    - the change commits after → the old kinds are reset;
+    - a change paused **before its commit** while the reset reads → the reset is seen **waiting** in
+      `pg_locks`; after the change commits, the reset resets the **new** kinds;
+    - the reset paused after its `FOR UPDATE` read → the change is seen waiting; the reset resets the **old**
+      kinds; the change then commits;
     - in both, the rows of the other set are untouched;
+    - control: with `FOR UPDATE` removed, the first case resets the old kinds — the test must fail then;
 - the batch-1 deletion paths re-run.
 
 **E2E** (redesign suite, its variables set in **both** processes):
