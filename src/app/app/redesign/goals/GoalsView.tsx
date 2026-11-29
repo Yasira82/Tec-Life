@@ -141,8 +141,9 @@ export function GoalsView({ isPro, prefill, onPrefillUsed }: { isPro: boolean; p
                 <span style={{ fontSize: 12.5, fontWeight: 700, color: C.subtext }}>{frictionCopy(locale).badge[f.method]}</span>
                 <FrictionNote friction={f} testId="goal-friction-note"
                   action={f.method === 'no_steps' ? frictionCopy(locale).action.firstStep : undefined}
-                  onAction={f.method === 'no_steps' ? () => setSheet({ mode: 'edit', goal: priority }) : undefined}
-                  onOpenSource={() => setSheet({ mode: 'edit', goal: priority })} />
+                  onAction={f.method === 'no_steps' ? () => setSheet({ mode: 'edit', goal: priority }) : undefined} />
+                {/* No «Open the goal» here: the goal IS this card, and its «Edit» is just below — a third button to
+                    the same sheet only confused (owner, on the phone, 29 Nov 2026). Today keeps it: there it moves. */}
               </div>
             );
           })()}
