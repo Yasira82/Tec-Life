@@ -380,6 +380,47 @@ test.describe('the redesign switch', () => {
     expect(await pace.textContent()).not.toMatch(/[0-9]/);
     expect(await insights.textContent()).not.toMatch(/[0-9]/);
   });
+  test('My mirror › Month in Arabic, Pi Browser width: the cash flow — the net in words, a side not read is said, each app beside its amount, 44×44', async ({ context, page }) => {
+    await signIn(context, page, LISTED, await sign(LISTED), 'ar');
+    let answer: unknown = { period: '2026-11',
+      in: { total: '25.5', lines: [{ label: 'commerce', amount_pi: '20', at: null }, { label: 'assets', amount_pi: '5.5', at: null }] }, in_status: null,
+      out: { total: '72', lines: [{ label: 'ecommerce', amount_pi: '65', at: null }, { label: 'life', amount_pi: '7', at: null }] }, out_status: null, net: '-46.5' };
+    let reads = 0;
+    await page.route('**/api/bff/life/cashflow**', (r) => { reads += 1; return r.fulfill(ok(answer)); });
+    await page.goto('/app');
+    await page.getByRole('navigation').last().getByRole('button', { name: 'مرآتي', exact: true }).click();
+    await expect(page.getByTestId('mirror-money')).toHaveCount(0);           // Week: not shown
+    expect(reads).toBe(0);
+    await page.getByRole('button', { name: 'شهر', exact: true }).click();
+    await expect(page.getByTestId('money-net')).toHaveText('الخارج أكثر من الداخل بـ ٤٦٫٥π');
+    await expect(page.getByTestId('money-in-value')).toHaveText('٢٥٫٥π');
+    await page.getByTestId('money-by-app').locator('summary').click();
+    for (const id of ['money-out-apps-ecommerce', 'money-out-apps-life', 'money-in-apps-commerce', 'money-in-apps-assets']) {
+      const chip = page.getByTestId(id);
+      const box = (await chip.boundingBox())!;
+      expect(box.height).toBeLessThan(40);
+      const [name, amount] = await chip.locator('bdi').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()));
+      expect(Math.abs(name!.top - amount!.top)).toBeLessThan(4);
+    }
+    await expect(page.getByTestId('money-out-apps-ecommerce')).toHaveText('Ecommerce ٦٥π');
+    expect(await page.getByTestId('mirror-money').textContent()).not.toMatch(/[0-9]/);
+
+    // One side unread: said, no net, a retry that reads again.
+    answer = { ...(answer as object), out: null, out_status: 502 };
+    await page.getByRole('button', { name: 'أسبوع', exact: true }).click();
+    await page.getByRole('button', { name: 'شهر', exact: true }).click();
+    await expect(page.getByTestId('money-out-value')).toHaveText('تعذّرت قراءة هذا الجانب');
+    await expect(page.getByTestId('money-net')).toHaveText('لا صافي ما دام أحد الجانبين غير مقروء.');
+    const before = reads;
+    await page.getByTestId('money-retry').click();
+    await expect.poll(() => reads).toBeGreaterThan(before);
+
+    const small = await page.locator('[data-testid="mirror-money"] button, [data-testid="mirror-money"] summary').evaluateAll((bs) => bs
+      .map((b) => { const r = b.getBoundingClientRect(); return { n: (b.textContent || '').trim().slice(0, 24), w: r.width, h: r.height }; })
+      .filter((x) => x.w && x.h && x.h < 43.5).map((x) => `${x.n} ${Math.round(x.w)}×${Math.round(x.h)}`));
+    expect(small).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  });
 });
 
 test.describe('the redesign switch in Pi Browser', () => {

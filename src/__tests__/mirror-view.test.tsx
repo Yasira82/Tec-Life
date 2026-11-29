@@ -159,13 +159,13 @@ describe('My mirror — what next, and what it never does', () => {
     expect(onTalk).toHaveBeenCalledOnce();
   });
 
-  it('reads only Life’s journey and trajectory — no AI, no Analytics, no writes', async () => {
+  it('reads only Life’s journey and trajectory, and under «Month» the cash flow (A2) — no AI, no Analytics, no writes', async () => {
     view();
     await screen.findByTestId('stat-summaries');
     period(m.period.month); period(m.period.m3);
     await screen.findByTestId('mirror-own');
     const paths = new Set(calls.map((c) => c.url.split('?')[0]));
-    expect([...paths].sort()).toEqual(['/api/bff/life/journey', '/api/bff/life/trajectory']);
+    expect([...paths].sort()).toEqual(['/api/bff/life/cashflow', '/api/bff/life/journey', '/api/bff/life/trajectory']);
     expect(calls.every((c) => c.method === 'GET')).toBe(true);
   });
 });
