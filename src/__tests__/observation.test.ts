@@ -6,7 +6,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import {
-  makeObservation, independentDays, daysPerGroup, evidenceStatus, reviewAt, isStale, canShow, METHODS,
+  makeObservation, independentDays, daysPerGroup, displayReadiness, reviewAt, isStale, canShow, METHODS,
   PATTERN_MIN_DAYS_PER_GROUP, REVIEW_AFTER_DAYS, type SourceRecord, type MethodKey,
 } from '@/lib/life/observation';
 
@@ -44,15 +44,15 @@ describe('a Pattern is preliminary only when its RECORDS show 5 days in EVERY gr
 
   it('5 + 6 days in the records → preliminary, with the counts the records show', () => {
     const o = pattern([...groupOf('after', 5, 1), ...groupOf('other', 6, 10)]);
-    expect(o.evidence_status).toBe('preliminary');
+    expect(o.display_readiness).toBe('preliminary');
     expect(o.group_days).toEqual({ after: 5, other: 6 });
     expect(o.evidence_count).toBe(11);
     expect(canShow(o, NOW)).toBe(true);
   });
 
-  it('one group at 4 → insufficient, never shown', () => {
+  it('one group at 4 → not_enough, never shown', () => {
     const o = pattern([...groupOf('after', 4, 1), ...groupOf('other', 9, 10)]);
-    expect(o.evidence_status).toBe('insufficient');
+    expect(o.display_readiness).toBe('not_enough');
     expect(canShow(o, NOW)).toBe(false);
   });
 
@@ -61,7 +61,7 @@ describe('a Pattern is preliminary only when its RECORDS show 5 days in EVERY gr
     const many = Array.from({ length: 10 }, (_, i) => rec(`m${i}`, day(1 + (i % 2)), 'step_day', 'after'));
     const o = pattern([...many, ...groupOf('other', 6, 10)]);
     expect(o.group_days).toEqual({ after: 2, other: 6 });
-    expect(o.evidence_status).toBe('insufficient');
+    expect(o.display_readiness).toBe('not_enough');
   });
 
   it('there is no way to pass day counts in: extra input is ignored, the records decide', () => {
@@ -69,7 +69,7 @@ describe('a Pattern is preliminary only when its RECORDS show 5 days in EVERY gr
       groupDays: [5, 6], source_records: [rec('a', day(20), 'step_day', 'after'), rec('b', day(21), 'step_day', 'other')] };
     const o = makeObservation(forged as unknown as Parameters<typeof makeObservation>[0]);
     expect(o.group_days).toEqual({ after: 1, other: 1 });
-    expect(o.evidence_status).toBe('insufficient');
+    expect(o.display_readiness).toBe('not_enough');
     expect(canShow(o, NOW)).toBe(false);
   });
 
@@ -83,10 +83,10 @@ describe('a Pattern is preliminary only when its RECORDS show 5 days in EVERY gr
     expect(() => pattern([...groupOf('after', 5, 1), ...groupOf('other', 5, 10), rec('x', day(20), 'step_day', 'third')])).toThrow(/not defined/);
   });
 
-  it('a defined group with no records counts as 0 days — insufficient, never shown', () => {
+  it('a defined group with no records counts as 0 days — not_enough, never shown', () => {
     const o = pattern(groupOf('after', 9, 1));
     expect(o.group_days).toEqual({ after: 9, other: 0 });
-    expect(o.evidence_status).toBe('insufficient');
+    expect(o.display_readiness).toBe('not_enough');
     expect(canShow(o, NOW)).toBe(false);
   });
 
@@ -94,23 +94,23 @@ describe('a Pattern is preliminary only when its RECORDS show 5 days in EVERY gr
     expect(() => friction([rec('a', day(1), 'goal', 'after')])).toThrow(/group outside a pattern/);
   });
 
-  it('only the two statuses exist; no percentage, no "stable"', () => {
+  it('only the two readiness values exist; no percentage, no "stable"', () => {
     const o = pattern([...groupOf('after', 5, 1), ...groupOf('other', 5, 10)]);
-    expect(['insufficient', 'preliminary']).toContain(o.evidence_status);
-    expect(Object.keys(o).sort()).toEqual(['evidence_count', 'evidence_status', 'generated_at', 'group_days', 'kind', 'method', 'period', 'review_at', 'source_records', 'value']);
+    expect(['not_enough', 'preliminary']).toContain(o.display_readiness);
+    expect(Object.keys(o).sort()).toEqual(['display_readiness', 'evidence_count', 'generated_at', 'group_days', 'kind', 'method', 'period', 'review_at', 'source_records', 'value']);
   });
 });
 
-describe('evidenceStatus refuses what is not a day count', () => {
-  it.each([[[5, 6], 'preliminary'], [[5, 5, 5], 'preliminary'], [[4, 9], 'insufficient'], [[9], 'insufficient'], [[], 'insufficient']])(
-    '%j → %s', (groups, status) => { expect(evidenceStatus(groups as number[])).toBe(status); });
+describe('displayReadiness refuses what is not a day count', () => {
+  it.each([[[5, 6], 'preliminary'], [[5, 5, 5], 'preliminary'], [[4, 9], 'not_enough'], [[9], 'not_enough'], [[], 'not_enough']])(
+    '%j → %s', (groups, status) => { expect(displayReadiness(groups as number[])).toBe(status); });
   it.each([[[5, NaN]], [[5, -1]], [[5, 5.5]], [[5, Infinity]]])('%j → refused', (groups) => {
-    expect(() => evidenceStatus(groups as number[])).toThrow(/not a day count/);
+    expect(() => displayReadiness(groups as number[])).toThrow(/not a day count/);
   });
   it('the minimum cannot be lowered by the caller (owner review of #135)', () => {
-    expect(evidenceStatus.length).toBe(1);
-    const lowered = (evidenceStatus as unknown as (g: number[], min: number) => string)([2, 2], 0);
-    expect(lowered).toBe('insufficient');
+    expect(displayReadiness.length).toBe(1);
+    const lowered = (displayReadiness as unknown as (g: number[], min: number) => string)([2, 2], 0);
+    expect(lowered).toBe('not_enough');
   });
 });
 
@@ -171,7 +171,7 @@ describe('review and expiry', () => {
   });
 
   it('Friction and Memory are "preliminary" — a reading of records, with no minimum', () => {
-    expect(friction([rec('g', day(28), 'goal')]).evidence_status).toBe('preliminary');
+    expect(friction([rec('g', day(28), 'goal')]).display_readiness).toBe('preliminary');
   });
 });
 

@@ -421,7 +421,11 @@ test.describe('the redesign switch', () => {
     await page.getByRole('button', { name: 'شهر', exact: true }).click();
     await expect(page.getByTestId('money-net')).toHaveText('الخارج أكثر من الداخل بـ ٤٦٫٥π');
     await expect(page.getByTestId('money-in-value')).toHaveText('٢٥٫٥π');
+    // The fold says it opens (owner, 29 Nov): an arrow, ⌄ closed and ⌃ open, visible beside the label.
+    await expect(page.getByTestId('arrow-money-by-app')).toBeVisible();
+    await expect(page.getByTestId('arrow-money-by-app')).toHaveText('⌄');
     await page.getByTestId('money-by-app').locator('summary').click();
+    await expect(page.getByTestId('arrow-money-by-app')).toHaveText('⌃');
     for (const id of ['money-out-apps-ecommerce', 'money-out-apps-life', 'money-in-apps-commerce', 'money-in-apps-assets']) {
       const chip = page.getByTestId(id);
       const box = (await chip.boundingBox())!;
@@ -445,6 +449,80 @@ test.describe('the redesign switch', () => {
     const small = await page.locator('[data-testid="mirror-money"] button, [data-testid="mirror-money"] summary').evaluateAll((bs) => bs
       .map((b) => { const r = b.getBoundingClientRect(); return { n: (b.textContent || '').trim().slice(0, 24), w: r.width, h: r.height }; })
       .filter((x) => x.w && x.h && x.h < 43.5).map((x) => `${x.n} ${Math.round(x.w)}×${Math.round(x.h)}`));
+    expect(small).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  });
+  test('Life Memory: a summary deleted from My journey is gone from My mirror on return; with keeping off, goals and self are never read (owner review of #143)', async ({ context, page }) => {
+    await signIn(context, page, LISTED, await sign(LISTED));
+    let entries: Record<string, unknown>[] = [
+      { id: 'e1', problem: 'Phone at night', understanding: 'u', step: null, step_outcome: null, created_at: new Date(Date.now() - 3 * 86_400_000).toISOString(), helped: 'A walk right after lunch' },
+    ];
+    let keeping = true;
+    const reads: string[] = [];
+    await page.route('**/api/bff/life/journey', (r) => r.fulfill(ok({ keeping, entries })));
+    await page.route('**/api/bff/life/journey/e1', (r) => {
+      if (r.request().method() === 'DELETE') { entries = entries.filter((e) => e.id !== 'e1'); return r.fulfill(ok({ removed: true })); }
+      return r.fulfill(ok({}));
+    });
+    await page.route('**/api/bff/life/goals', (r) => { reads.push('goals'); return r.fulfill(ok({ goals: [] })); });
+    await page.route('**/api/bff/life/self', (r) => { reads.push('self'); return r.fulfill(ok({ keeping, statement: null, updated_at: null })); });
+    await page.goto('/app');
+    const nav = page.getByRole('navigation').last();
+    await nav.getByRole('button', { name: 'My mirror', exact: true }).click();
+    await expect(page.getByTestId('memory-item-helped')).toContainText('A walk right after lunch');
+
+    // Delete it from My journey (Me › Open my journey), the way a person does.
+    await nav.getByRole('button', { name: 'Me', exact: true }).click();
+    await page.getByRole('button', { name: 'Open my journey' }).click();
+    const drawer = page.getByRole('dialog');
+    await drawer.getByText('Phone at night').click();
+    await drawer.getByRole('button', { name: 'Delete', exact: true }).click();
+    await drawer.getByRole('button', { name: 'Tap again to delete' }).click();
+    await expect(drawer.getByText('Phone at night')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    await nav.getByRole('button', { name: 'My mirror', exact: true }).click();
+    await expect(page.getByTestId('mirror-memory')).toBeVisible();
+    await expect(page.getByTestId('memory-item-helped')).toHaveCount(0);
+    await expect(page.getByTestId('mirror-memory')).not.toContainText('A walk right after lunch');
+
+    // Keeping off: the memory says so, and the goals and «I'm becoming…» are not requested at all.
+    keeping = false;
+    await nav.getByRole('button', { name: 'Me', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Open my journey' })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    reads.length = 0;                                   // count only what My mirror requests
+    await nav.getByRole('button', { name: 'My mirror', exact: true }).click();
+    await expect(page.getByTestId('memory-off')).toBeVisible();
+    expect(reads).toEqual([]);
+  });
+
+  test('My mirror in Arabic, Pi Browser width: Life Memory — newest first, obstacles collapsed, the filter, 44×44, nothing sideways', async ({ context, page }) => {
+    await signIn(context, page, LISTED, await sign(LISTED), 'ar');
+    const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+    await page.route('**/api/bff/life/journey', (r) => r.fulfill(ok({ keeping: true, entries: [
+      { id: 'e1', problem: 'p', understanding: 'u', step: null, step_outcome: null, created_at: day(3), helped: 'أمشي بعد الغدا مباشرة', triggers: 'لما أكون زهقان بليل' },
+      { id: 'e2', problem: 'p', understanding: 'u', step: 'x', step_outcome: 'PARTLY', created_at: day(1), measure_kind: 'NUMBER', measure_label: 'السجاير في اليوم',
+        measure_period: 'DAY', baseline_value: 15, baseline_at: day(6), followup_value: 9, followup_at: day(1), followup_status: 'MEASURED' },
+    ] })));
+    await page.route('**/api/bff/life/goals', (r) => r.fulfill(ok({ goals: [{ id: 'g1', title: 'أقلّل السجاير', description: null, status: 'ACTIVE', target_date: null, target_amount: null, progress: 0, created_at: day(9), updated_at: day(9) }] })));
+    await page.route('**/api/bff/life/self', (r) => r.fulfill(ok({ keeping: true, statement: 'أنا بقيت شخص بيتحكم في وقته', updated_at: day(5) })));
+    await page.goto('/app');
+    await page.getByRole('navigation').last().getByRole('button', { name: 'مرآتي', exact: true }).click();
+    const memory = page.getByTestId('mirror-memory');
+    await expect(memory.getByRole('heading', { name: 'ذاكرة رحلتك' })).toBeVisible();
+    const kinds = await memory.locator('[data-testid^="memory-item-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
+    expect(kinds).toEqual(['memory-item-measure', 'memory-item-helped', 'memory-item-obstacle', 'memory-item-becoming', 'memory-item-goal_started']);
+    await expect(page.getByTestId('memory-measure')).toContainText('١٥');
+    const obstacle = page.getByTestId('memory-item-obstacle');
+    await expect(obstacle).not.toContainText('زهقان');
+    await obstacle.getByTestId('memory-obstacle-show').click();
+    await expect(obstacle).toContainText('لما أكون زهقان بليل');
+    await page.getByTestId('memory-filter-results').click();
+    expect(await memory.locator('[data-testid^="memory-item-"]').count()).toBe(2);
+    const small = await memory.locator('button').evaluateAll((bs) => bs
+      .map((b) => { const r = b.getBoundingClientRect(); return { n: (b.textContent || '').trim().slice(0, 24), w: r.width, h: r.height }; })
+      .filter((x) => x.w && x.h && Math.min(x.w, x.h) < 43.5).map((x) => `${x.n} ${Math.round(x.w)}×${Math.round(x.h)}`));
     expect(small).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
   });
