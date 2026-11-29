@@ -190,14 +190,18 @@ describe('«How do we know this?» shows the record and opens its source (owner 
     expect(screen.getByTestId('today-friction-note-open-source').textContent).toBe(k.src.openGoal);
   });
 
-  it('My goals: the source button opens the goal itself', async () => {
-    goals = () => ok({ goals: [G('a', null)] });
-    render(<GoalsView isPro={false} />);
-    fireEvent.click(await screen.findByTestId('goal-friction-note-how'));
-    expect(screen.getByTestId('goal-friction-note-source-last-change').textContent).toContain('Last change to the goal');
-    fireEvent.click(screen.getByTestId('goal-friction-note-open-source'));
-    expect(await screen.findByRole('dialog')).toBeTruthy();
-  });
+  it.each([['no steps', null], ['steps none ticked', '- [ ] one']])(
+    'My goals (%s): the record is shown, but no «Open the goal» — the goal is this card (owner, on the phone)', async (_n, desc) => {
+      goals = () => ok({ goals: [G('a', desc)] });
+      render(<GoalsView isPro={false} />);
+      fireEvent.click(await screen.findByTestId('goal-friction-note-how'));
+      expect(screen.getByTestId('goal-friction-note-source-last-change').textContent).toContain('Last change to the goal');
+      expect(screen.queryByTestId('goal-friction-note-open-source')).toBeNull();
+      // Every button left in the card does something different: no two share a name.
+      const names = within(screen.getByTestId('goal-priority')).getAllByRole('button').map((b) => b.textContent?.trim());
+      expect(new Set(names).size).toBe(names.length);
+      expect(names).not.toContain(k.src.openGoal);
+    });
 
   it('unreadable step answers never break Today: the screen renders, and no point is made from them', async () => {
     journey = () => ok({ keeping: true, entries: [{ ...STUCK, days: [{ day: 'x', answer: 'NOT_YET' }, null, { day: '2026-13-40', answer: 'NOT_YET' },
