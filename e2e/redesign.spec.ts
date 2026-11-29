@@ -146,7 +146,7 @@ test.describe('the redesign switch', () => {
     await page.getByTestId('today-friction-note-open-source').click();
     const drawer = page.getByRole('dialog');
     await expect(drawer).toBeVisible();
-    await expect(page.getByRole('dialog', { name: 'مسيرتي' })).toBeVisible();   // the journey drawer «أنا › افتح رحلتي» opens too
+    await expect(page.getByRole('dialog', { name: 'رحلتي' })).toBeVisible();   // the same name as the button (owner, 29 Nov: «رحلتي»)
     await expect(drawer).toContainText('الخلاصات (1)');
     await drawer.getByText('p', { exact: true }).click();                         // the kept summary the stuck step comes from
     await expect(drawer).toContainText('أمشي عشر دقايق بعد الغدا');
