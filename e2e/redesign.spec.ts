@@ -340,6 +340,46 @@ test.describe('the redesign switch', () => {
     await page.goto('/app');
     await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
   });
+
+  test('Arabic, Pi Browser width: «spent with no cap» keeps each amount beside its own app; Pace and the insights in Arabic digits', async ({ context, page }) => {
+    await signIn(context, page, LISTED, await sign(LISTED), 'ar');
+    const spent: [string, string][] = [['ecommerce', '65'], ['life', '10'], ['other', '10'], ['system', '10'], ['zone', '10'], ['assets', '4'], ['alert', '10'], ['connection', '12']];
+    await page.route('**/api/bff/life/budget', (r) => r.fulfill(ok({ period: '2026-11', lines: [], spent_total: '131', spent_status: null,
+      unallocated: spent.map(([source, spent_pi]) => ({ source, spent_pi })) })));
+    await page.goto('/app');
+    await page.getByRole('navigation').last().getByRole('button', { name: 'أنا', exact: true }).click();
+    const line = page.getByTestId('budget-unallocated');
+    await expect(line).toBeVisible();
+    for (const [source] of spent) {
+      const chip = page.getByTestId(`budget-unallocated-${source}`);
+      // One chip, one line: the name and its amount are drawn together, never split across the line.
+      const box = (await chip.boundingBox())!;
+      expect(box.height).toBeLessThan(40);
+      const [name, amount] = await chip.locator('bdi').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()));
+      // Inside the chip the name and the amount stand side by side, on the same row.
+      expect(Math.abs(name!.top - amount!.top)).toBeLessThan(4);
+      expect(name!.left).toBeGreaterThanOrEqual(box.x - 1);
+      expect(amount!.right).toBeLessThanOrEqual(box.x + box.width + 1);
+    }
+    await expect(page.getByTestId('budget-unallocated-ecommerce')).toHaveText('Ecommerce ٦٥π');
+    await expect(page.getByTestId('budget-unallocated-connection')).toHaveText('Connection ١٢π');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+
+    await page.route('**/api/bff/life/goals', (r) => r.fulfill(ok({ goals: [
+      { id: 'a', title: 'ادّخار ١٠π لهاتف', description: null, status: 'ACTIVE', target_date: null, target_amount: 128, progress: 108, area: 'MONEY', created_at: '', updated_at: '' },
+    ] })));
+    await page.route('**/api/bff/life/trajectory**', (r) => r.fulfill(ok({ trajectory: { window_days: 30, entries: 5, active_days: 4, pi_logged: 20, pi_per_week: 4.5, first_entry_at: null, completed_in_window: 1, projectable: true,
+      goals: [{ id: 'a', title: 'ادّخار ١٠π لهاتف', eta_days: 31 }] } })));
+    await page.route('**/api/bff/life/goals/insights', (r) => r.fulfill({ status: 200, contentType: 'application/json',
+      body: JSON.stringify({ pro: true, insights: { total: 2, byStatus: { ARCHIVED: 0 }, completionRate: 67, trackers: 2, reached: 1, funding: { targetSum: 128, progressSum: 108, pct: 84 } } }) }));
+    await page.getByRole('navigation').last().getByRole('button', { name: 'أهدافي', exact: true }).click();
+    const pace = page.locator('[data-reused="pace"]');
+    const insights = page.locator('[data-reused="insights"]');
+    await expect(pace).toContainText('٤٫٥');
+    await expect(insights).toContainText('١٠٨ / ١٢٨ · ٨٤%');
+    expect(await pace.textContent()).not.toMatch(/[0-9]/);
+    expect(await insights.textContent()).not.toMatch(/[0-9]/);
+  });
 });
 
 test.describe('the redesign switch in Pi Browser', () => {

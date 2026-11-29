@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react';
 import {Icon} from '@yasser172/tec-ui';
 import { C, goldA } from '@/lib-client/palette';
 import { useTranslation } from '@/lib/i18n';
+import { localDigits } from '@/lib/life/digits';
 
 interface Insights {
   total: number;
@@ -25,7 +26,9 @@ const card = { background: C.surface, border: `1px solid ${goldA(0.2)}`, borderR
 export function LifeInsights() {
   const [pro, setPro] = useState<boolean | null>(null);
   const [data, setData] = useState<Insights | null>(null);
-  const g = useTranslation().t.life.goals;
+  const { t, locale } = useTranslation();
+  const g = t.life.goals;
+  const d = (v: string | number) => localDigits(locale, v);
 
   useEffect(() => {
     fetch('/api/bff/life/goals/insights', { credentials: 'include', cache: 'no-store' })
@@ -60,9 +63,9 @@ export function LifeInsights() {
         <div style={{ ...card, display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={{ display: 'flex', gap: 8 }}>
             {[
-              [g.completion, `${data.completionRate}%`],
-              [g.reachedLabel, `${data.reached}/${data.trackers}`],
-              [g.archived, String(data.byStatus.ARCHIVED ?? 0)],
+              [g.completion, d(`${data.completionRate}%`)],
+              [g.reachedLabel, d(`${data.reached}/${data.trackers}`)],
+              [g.archived, d(data.byStatus.ARCHIVED ?? 0)],
             ].map(([label, value]) => (
               <div key={label} style={{ flex: 1, textAlign: 'center' }}>
                 <div style={{ fontSize: 20, fontWeight: 900, color: C.gold, fontVariantNumeric: 'tabular-nums' }}>{value}</div>
@@ -75,7 +78,7 @@ export function LifeInsights() {
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: C.subtext, marginBottom: 5 }}>
                 <span>{g.funding}</span>
-                <span style={{ fontVariantNumeric: 'tabular-nums' }}>π {fmtPi(data.funding.progressSum)} / {fmtPi(data.funding.targetSum)} · {data.funding.pct}%</span>
+                <span style={{ fontVariantNumeric: 'tabular-nums' }}>π {d(fmtPi(data.funding.progressSum))} / {d(fmtPi(data.funding.targetSum))} · {d(data.funding.pct)}%</span>
               </div>
               <div style={{ height: 8, borderRadius: 999, background: C.bg, overflow: 'hidden' }}>
                 <div style={{ width: `${data.funding.pct}%`, height: '100%', background: `linear-gradient(90deg, ${C.gold}, ${C.goldDark})` }} />
