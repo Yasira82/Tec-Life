@@ -8,6 +8,9 @@
 //   the others        — one line each, filterable by area; a tap opens the sheet
 //   finished goals    — folded under their count
 //   then Pace and the Pro insights, as today
+//   C1 — one state per goal, from the goal's own data (src/lib/life/friction.ts): the priority goal shows it in
+//   full (with «How do we know this?»), the others a short label. A goal with no friction shows NO label —
+//   «on track» would be a finding from an absence (C-47 §10 E1), so it is not said.
 //
 // Adding and editing happen in GoalSheet. The free plan's cap, the coach's proposed goal (prefill)
 // and the existing routes all behave exactly as on the current Goals screen.
@@ -32,6 +35,9 @@ import { LifeInsights } from '../../components/LifeInsights';
 import { GoalSheet } from './GoalSheet';
 import { VisionSummary } from './VisionSummary';
 import { localDigits } from '@/lib/life/digits';
+import { goalFriction } from '@/lib/life/friction';
+import { frictionCopy } from '@/lib/life/friction-copy';
+import { FrictionNote } from '../FrictionNote';
 
 const card: CSSProperties = {
   background: C.surface, border: `1px solid ${C.border}`, borderRadius: 18, padding: 16,
@@ -127,6 +133,18 @@ export function GoalsView({ isPro, prefill, onPrefillUsed }: { isPro: boolean; p
             {priority.area && <span style={{ fontSize: 12, fontWeight: 700, color: C.identityInk }}>{fc.area[priority.area]}</span>}
           </div>
           <div translate="no" style={{ fontSize: 19, fontWeight: 800, color: C.text, lineHeight: 1.4 }}><bdi>{priority.title}</bdi></div>
+          {(() => {
+            const f = goalFriction(priority, new Date());
+            if (!f || (f.method !== 'no_steps' && f.method !== 'steps_none_ticked')) return null;
+            return (
+              <div data-testid="goal-priority-friction" style={{ display: 'flex', flexDirection: 'column', gap: 6, borderTop: `1px solid ${C.border}`, paddingTop: 10 }}>
+                <span style={{ fontSize: 12.5, fontWeight: 700, color: C.subtext }}>{frictionCopy(locale).badge[f.method]}</span>
+                <FrictionNote friction={f} testId="goal-friction-note"
+                  action={f.method === 'no_steps' ? frictionCopy(locale).action.firstStep : undefined}
+                  onAction={f.method === 'no_steps' ? () => setSheet({ mode: 'edit', goal: priority }) : undefined} />
+              </div>
+            );
+          })()}
           <Bar share={shareOf(priority)} />
           {priority.target_amount && priority.target_amount > 0 ? (
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -235,19 +253,24 @@ function Bar({ share }: { share: number | null }) {
   );
 }
 
-/** One goal, one line: its name, its area, how far along — a tap opens it. */
+/** One goal, one line: its name, its area, how far along, its one state if any — a tap opens it. */
 function Row({ goal, first, onOpen }: { goal: Goal; first: boolean; onOpen: () => void }) {
   const { locale } = useTranslation();
   const fc = futureCopy(locale);
   const share = shareOf(goal);
+  const f = goalFriction(goal, new Date());
+  const badge = f && (f.method === 'no_steps' || f.method === 'steps_none_ticked') ? frictionCopy(locale).badge[f.method] : null;
   return (
     <button type="button" onClick={onOpen} data-testid={`goal-row-${goal.id}`} style={{
       display: 'flex', alignItems: 'center', gap: 10, minHeight: 56, width: '100%', padding: '6px 0',
       background: 'none', border: 'none', borderTop: first ? 'none' : `1px solid ${C.border}`,
       cursor: 'pointer', textAlign: 'start', color: C.text,
     }}>
-      <span translate="no" style={{ flex: 1, minWidth: 0, fontSize: 15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-        color: goal.status === 'DONE' ? C.subtext : C.text }}><bdi>{goal.title}</bdi></span>
+      <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+        <span translate="no" style={{ fontSize: 15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+          color: goal.status === 'DONE' ? C.subtext : C.text }}><bdi>{goal.title}</bdi></span>
+        {badge && <span data-testid={`goal-row-friction-${goal.id}`} style={{ fontSize: 12.5, color: C.subtext }}>{badge}</span>}
+      </span>
       {goal.area && <span style={{ fontSize: 12, color: C.identityInk, whiteSpace: 'nowrap' }}>{fc.area[goal.area]}</span>}
       {share != null && goal.status !== 'DONE' && (
         <span aria-hidden="true" style={{ width: 48, height: 6, borderRadius: 999, background: C.surface2, overflow: 'hidden', flex: 'none' }}>
