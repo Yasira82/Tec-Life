@@ -545,17 +545,26 @@ export function useCashflow(period?: string) {
   const [loading,  setLoading]  = useState(true);
   const [error,    setError]    = useState<string | null>(null);
   const q = period ? `?period=${encodeURIComponent(period)}` : '';
+  // Only the newest read may write: a retry tapped while an older read is still out must not be overwritten by it.
+  const asked = useRef(0);
 
-  useEffect(() => {
+  const reload = useCallback(() => {
+    const n = ++asked.current;
+    // A new read clears the last one at once: a figure from an earlier read is never shown while (or after)
+    // a new read is out — on failure the screen says so, it does not keep the old numbers (owner review of #140).
+    setCashflow(null);
     setLoading(true);
+    setError(null);
     fetch(`/api/bff/life/cashflow${q}`, { credentials: 'include', cache: 'no-store' })
       .then(readJson)
-      .then((d) => setCashflow(d as unknown as Cashflow))
-      .catch((e: unknown) => { setCashflow(null); setError(e instanceof Error ? e.message : 'Failed to load cash flow'); })
-      .finally(() => setLoading(false));
+      .then((d) => { if (n === asked.current) setCashflow(d as unknown as Cashflow); })
+      .catch((e: unknown) => { if (n === asked.current) { setCashflow(null); setError(e instanceof Error ? e.message : 'Failed to load cash flow'); } })
+      .finally(() => { if (n === asked.current) setLoading(false); });
   }, [q]);
 
-  return { cashflow, loading, error };
+  useEffect(() => { reload(); }, [reload]);
+
+  return { cashflow, loading, error, reload };
 }
 
 export function useActivity(limit = 25) {
