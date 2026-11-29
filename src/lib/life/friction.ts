@@ -28,7 +28,7 @@
 // Data that cannot be read never breaks a screen: an answer with no real day or an unknown value is left
 // out before anything is counted, so makeObservation never sees it (owner review of #144).
 import type { Journey } from '@/lib-client/life/journey';
-import { canShow, makeObservation, type Observation, type SourceRecord } from './observation';
+import { canShow, isDayKey, makeObservation, type Observation, type SourceRecord } from './observation';
 import { followedStep, localDayKey, shiftDay } from './step-week';
 import { parseSteps } from './steps';
 
@@ -56,9 +56,6 @@ export type Friction = Observation<FrictionValue> & { method: FrictionMethod };
 
 export interface FrictionGoal { id: string; title: string; description: string | null; status: string; created_at: string; updated_at: string }
 
-const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
-const isDayKey = (s: unknown): s is string =>
-  typeof s === 'string' && DAY_KEY.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 const ANSWERS = new Set(['DONE', 'PARTLY', 'NOT_YET']);
 const EMPTY = { stepLines: null, answers: null, measureBefore: null } as const;
 

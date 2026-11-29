@@ -160,6 +160,10 @@ describe('data that cannot be read never throws (owner review of #144)', () => {
   it.each([
     ['a day that is not a date', [{ day: 'yesterday', answer: 'NOT_YET' }, { day: ago(1), answer: 'NOT_YET' }, { day: ago(0), answer: 'NOT_YET' }]],
     ['an impossible date', [{ day: '2026-02-30', answer: 'NOT_YET' }, { day: ago(1), answer: 'NOT_YET' }, { day: ago(0), answer: 'NOT_YET' }]],
+    ['a month out of range (an Invalid Date — toISOString would throw)', [{ day: '2026-13-40', answer: 'NOT_YET' }, { day: ago(1), answer: 'NOT_YET' }, { day: ago(0), answer: 'NOT_YET' }]],
+    ['month 00', [{ day: '2026-00-10', answer: 'NOT_YET' }, { day: ago(1), answer: 'NOT_YET' }, { day: ago(0), answer: 'NOT_YET' }]],
+    ['day 00', [{ day: '2026-12-00', answer: 'NOT_YET' }, { day: ago(1), answer: 'NOT_YET' }, { day: ago(0), answer: 'NOT_YET' }]],
+    ['all nines', [{ day: '9999-99-99', answer: 'NOT_YET' }, { day: ago(1), answer: 'NOT_YET' }, { day: ago(0), answer: 'NOT_YET' }]],
     ['an unknown answer', [{ day: ago(2), answer: 'MAYBE' }, { day: ago(1), answer: 'NOT_YET' }, { day: ago(0), answer: 'NOT_YET' }]],
     ['a null answer row', [null, { day: ago(1), answer: 'NOT_YET' }, { day: ago(0), answer: 'NOT_YET' }]],
     ['days not a list', 'nope'],

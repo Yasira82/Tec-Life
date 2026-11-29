@@ -47,7 +47,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
 
 const today = (o: Partial<React.ComponentProps<typeof TodayView>> = {}) =>
-  render(<TodayView onTalk={vi.fn()} onContinue={vi.fn()} onGoals={vi.fn()} onMenu={vi.fn()} {...o} />);
+  render(<TodayView onTalk={vi.fn()} onContinue={vi.fn()} onGoals={vi.fn()} onMenu={vi.fn()} onJourney={vi.fn()} {...o} />);
 
 describe('Today — at most one point', () => {
   it('the step stuck on «not yet» comes first; its action opens the coach; nothing else is shown', async () => {
@@ -153,26 +153,27 @@ describe('«How do we know this?» shows the record and opens its source (owner 
   const fmt = (d: string) => new Intl.DateTimeFormat('en', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${d}T00:00:00Z`));
   const open = async () => { fireEvent.click(await screen.findByTestId('today-friction-note-how')); return screen.getByTestId('today-friction-note-records'); };
 
-  it('the stuck step: its three answers, each dated — and the source opens My journey', async () => {
-    const onMenu = vi.fn();
-    today({ onMenu });
+  it('the stuck step: its three answers, each dated — and the source opens My journey (its own target, not the menu)', async () => {
+    const onJourney = vi.fn(); const onMenu = vi.fn();
+    today({ onJourney, onMenu });
     const rec = await open();
     const items = within(screen.getByTestId('today-friction-note-source')).getAllByRole('listitem').map((li) => li.textContent);
     expect(items).toEqual([ago(0), ago(1), ago(2)].map((d) => `${fmt(d)} — «not yet»`));
     fireEvent.click(within(rec).getByTestId('today-friction-note-open-source'));
-    expect(onMenu).toHaveBeenCalledOnce();
+    expect(onJourney).toHaveBeenCalledOnce();
+    expect(onMenu).not.toHaveBeenCalled();
     expect(screen.getByTestId('today-friction-note-open-source').textContent).toBe(k.src.openJourney);
   });
 
   it('a measure: its label, the value before the step and its date — and the source opens My journey', async () => {
-    const onMenu = vi.fn();
+    const onJourney = vi.fn();
     journey = () => ok({ keeping: true, entries: [{ id: 'm', problem: 'p', understanding: 'u', step: null, step_outcome: null, created_at: iso(ago(3)),
       measure_kind: 'NUMBER', measure_label: 'Cups of coffee', baseline_value: 6, baseline_at: iso(ago(3)), followup_status: null }] });
-    today({ onMenu });
+    today({ onJourney });
     await open();
     expect(screen.getByTestId('today-friction-note-source').textContent).toBe(`«Cups of coffee»: 6 before the step, recorded on ${fmt(ago(3))}. No number after it yet.`);
     fireEvent.click(screen.getByTestId('today-friction-note-open-source'));
-    expect(onMenu).toHaveBeenCalledOnce();
+    expect(onJourney).toHaveBeenCalledOnce();
   });
 
   it('a goal rule: the step lines as written, the date labelled «last change to the goal» — and the source opens My goals', async () => {
@@ -199,7 +200,8 @@ describe('«How do we know this?» shows the record and opens its source (owner 
   });
 
   it('unreadable step answers never break Today: the screen renders, and no point is made from them', async () => {
-    journey = () => ok({ keeping: true, entries: [{ ...STUCK, days: [{ day: 'x', answer: 'NOT_YET' }, null, { day: ago(0), answer: 'WHAT' }] }] });
+    journey = () => ok({ keeping: true, entries: [{ ...STUCK, days: [{ day: 'x', answer: 'NOT_YET' }, null, { day: '2026-13-40', answer: 'NOT_YET' },
+      { day: '9999-99-99', answer: 'NOT_YET' }, { day: ago(0), answer: 'WHAT' }] }] });
     goals = () => ok({ goals: [G('a', '- [x] done')] });
     today();
     expect(await screen.findByText('Walk ten minutes')).toBeTruthy();
@@ -213,7 +215,7 @@ describe('Arabic', () => {
     localStorage.setItem('tec_locale', 'ar');
     journey = () => ok({ keeping: true, entries: [] });
     goals = () => ok({ goals: [G('a', '- [ ] واحد\n- [ ] اثنين\n- [ ] ثلاثة')] });
-    render(<LocaleProvider><TodayView onTalk={vi.fn()} onContinue={vi.fn()} onGoals={vi.fn()} onMenu={vi.fn()} /></LocaleProvider>);
+    render(<LocaleProvider><TodayView onTalk={vi.fn()} onContinue={vi.fn()} onGoals={vi.fn()} onMenu={vi.fn()} onJourney={vi.fn()} /></LocaleProvider>);
     const card = await screen.findByTestId('today-friction');
     expect(card.textContent).toContain('أين توقفت الرحلة؟');
     expect(card.textContent).toContain('٣ خطوات، ولم تُعلَّم أي منها بعد.');

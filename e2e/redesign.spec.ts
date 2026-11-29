@@ -140,6 +140,18 @@ test.describe('the redesign switch', () => {
       .filter((x) => x.w && x.h && x.h < 43.5).map((x) => `${x.n} ${Math.round(x.w)}×${Math.round(x.h)}`));
     expect(small).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+    // «Open My journey» lands on My journey itself: its dialog opens, showing the kept summary whose step is stuck
+    // (owner review of #144 — the destination, not only that a handler ran).
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.getByTestId('today-friction-note-open-source').click();
+    const drawer = page.getByRole('dialog');
+    await expect(drawer).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'مسيرتي' })).toBeVisible();   // the journey drawer «أنا › افتح رحلتي» opens too
+    await expect(drawer).toContainText('الخلاصات (1)');
+    await drawer.getByText('p', { exact: true }).click();                         // the kept summary the stuck step comes from
+    await expect(drawer).toContainText('أمشي عشر دقايق بعد الغدا');
+    await drawer.getByRole('button').first().click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     // My goals: the goal's one state.
     await page.getByRole('navigation').last().getByRole('button', { name: 'أهدافي', exact: true }).click();
     await expect(page.getByTestId('goal-priority-friction')).toContainText('لا توجد خطوات');

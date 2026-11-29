@@ -6,6 +6,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import {
+  isDayKey,
   makeObservation, independentDays, daysPerGroup, displayReadiness, reviewAt, isStale, canShow, METHODS,
   PATTERN_MIN_DAYS_PER_GROUP, REVIEW_AFTER_DAYS, type SourceRecord, type MethodKey,
 } from '@/lib/life/observation';
@@ -23,6 +24,17 @@ const pattern = (records: SourceRecord[]) =>
   makeObservation({ kind: 'pattern', method: 'after_conversation', value: null, now: NOW, period: PERIOD, source_records: records });
 const friction = (records: SourceRecord[], method: MethodKey = 'no_steps') =>
   makeObservation({ kind: 'friction', method, value: null, now: NOW, period: PERIOD, source_records: records });
+
+describe('isDayKey: a real calendar day, and it never throws (owner review of #144)', () => {
+  it.each(['2026-11-29', '2024-02-29', '2026-01-01'])('%s is a day', (d) => expect(isDayKey(d)).toBe(true));
+  it.each(['2026-13-40', '2026-00-10', '2026-12-00', '9999-99-99', '2026-02-30', '2025-02-29', '2026-1-1', '', 'x', null, 20261129])(
+    '%s is not a day, and does not throw', (d) => { expect(() => isDayKey(d)).not.toThrow(); expect(isDayKey(d)).toBe(false); });
+  it('makeObservation refuses an out-of-range day with its own error, not a RangeError', () => {
+    expect(() => makeObservation({ kind: 'friction', method: 'no_steps', value: null, now: new Date('2026-11-29T12:00:00Z'),
+      period: { from: '2026-13-40', to: '2026-11-29' }, source_records: [{ kind: 'goal', id: 'g', day: '2026-11-29' }] }))
+      .toThrow('observation: period must be two real days');
+  });
+});
 
 describe('independent days, not answers', () => {
   it('three records on one day are one day', () => {

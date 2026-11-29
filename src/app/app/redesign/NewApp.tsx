@@ -72,7 +72,8 @@ export function NewApp() {
           )}
           {tab === 'today' && !inSession && (
             <TodayView onTalk={() => openSession()} onContinue={openSession}
-              onGoals={() => goTo('goals')} onMenu={() => setMenuOpen(true)} />
+              onGoals={() => goTo('goals')} onMenu={() => setMenuOpen(true)}
+              onJourney={() => setMenuOpen(true)} />
           )}
           {tab === 'goals' && (
             <GoalsView isPro={isPro} prefill={prefill} onPrefillUsed={() => setPrefill(null)} key={prefill ? `pf:${prefillN}:${prefill.title}` : 'goals'} />

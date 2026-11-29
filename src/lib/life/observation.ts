@@ -103,8 +103,16 @@ export const REVIEW_AFTER_DAYS = 7;
 const DAY_MS = 86_400_000;
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
-const isDayKey = (s: unknown): s is string =>
-  typeof s === 'string' && DAY_KEY.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+/**
+ * A real calendar day, YYYY-MM-DD. Never throws: a shape-valid string can still be no date at all
+ * («2026-13-40» is an Invalid Date, whose toISOString() throws RangeError), so the time is checked before it is
+ * printed; and a date JavaScript rolls over («2026-02-30» → 2 March) fails the round trip (owner review of #144).
+ */
+export const isDayKey = (s: unknown): s is string => {
+  if (typeof s !== 'string' || !DAY_KEY.test(s)) return false;
+  const t = Date.parse(`${s}T00:00:00Z`);
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === s;
+};
 
 const isValidDate = (d: unknown): d is Date => d instanceof Date && Number.isFinite(d.getTime());
 

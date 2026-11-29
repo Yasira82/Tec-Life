@@ -37,11 +37,13 @@ const ANSWERS: JourneyOutcome[] = ['DONE', 'PARTLY', 'NOT_YET'];
 
 type Load<T> = { state: 'loading' } | { state: 'failed' } | { state: 'ok'; value: T };
 
-export function TodayView({ onTalk, onContinue, onGoals, onMenu }: {
+export function TodayView({ onTalk, onContinue, onGoals, onMenu, onJourney }: {
   onTalk: () => void;
   onContinue: (r: Resume) => void;
   onGoals: () => void;
   onMenu: () => void;
+  /** Opens My journey (the kept summaries and their step answers) — where a step or measure friction comes from. */
+  onJourney: () => void;
 }) {
   const { locale } = useTranslation();
   const t = todayCopy(locale);
@@ -96,7 +98,7 @@ export function TodayView({ onTalk, onContinue, onGoals, onMenu }: {
       {/* C1 — at most one friction point (owner): only once the goals AND the journey are read, so a part
           that could not be read never makes the point wrong — it just does not appear. */}
       {journey.state === 'ok' && !goals.loading && !goals.error && (
-        <FrictionCard goals={goals.goals} journey={journey.value} onTalk={onTalk} onGoals={onGoals} onMenu={onMenu} />
+        <FrictionCard goals={goals.goals} journey={journey.value} onTalk={onTalk} onGoals={onGoals} onJourney={onJourney} />
       )}
 
       <GoalCard goals={goals} onGoals={onGoals} />
@@ -217,8 +219,8 @@ function StepCard({ journey, onAnswered }: { journey: Journey; onAnswered: (id: 
 }
 
 /** Today's one friction point (C1), by the fixed precedence in src/lib/life/friction.ts — or nothing. */
-function FrictionCard({ goals, journey, onTalk, onGoals, onMenu }: {
-  goals: ReturnType<typeof useGoals>['goals']; journey: Journey; onTalk: () => void; onGoals: () => void; onMenu: () => void;
+function FrictionCard({ goals, journey, onTalk, onGoals, onJourney }: {
+  goals: ReturnType<typeof useGoals>['goals']; journey: Journey; onTalk: () => void; onGoals: () => void; onJourney: () => void;
 }) {
   const { locale } = useTranslation();
   const k = frictionCopy(locale);
@@ -231,9 +233,9 @@ function FrictionCard({ goals, journey, onTalk, onGoals, onMenu }: {
     <section data-testid="today-friction" aria-labelledby="today-friction-h" style={card}>
       <div id="today-friction-h" style={eyebrow}>{k.title}</div>
       {f.value.goalId && <div translate="no" style={{ fontSize: 15, fontWeight: 700, color: C.text }}><bdi>{f.value.subject}</bdi></div>}
-      {/* The source: a goal opens My goals; a step or a measure opens My journey (the ☰ menu) — the person's own. */}
+      {/* The source: a goal opens My goals; a step or a measure opens My journey — both the person's own screens. */}
       <FrictionNote friction={f} testId="today-friction-note" action={action?.label} onAction={action?.run}
-        onOpenSource={f.value.goalId ? onGoals : onMenu} />
+        onOpenSource={f.value.goalId ? onGoals : onJourney} />
     </section>
   );
 }
