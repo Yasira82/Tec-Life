@@ -11,7 +11,17 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { DISPLAY_READINESS, displayReadiness, makeObservation, canShow } from '@/lib/life/observation';
 
-/** C-47 §10 — the evidence statuses, five, with no synonyms. */
+/**
+ * C-47 §10 — the evidence statuses, five, with no synonyms.
+ *
+ * Copied, on purpose, from its ONLY source: yasira82/tec-knowledge-base
+ * `knowledge-base/C-47_Kernel_Spec_Architecture_Binding.md` §10 («Evidence status — the shared words»),
+ * as on main on 2026-11-29. No code anywhere defines them — not this app, not @yasser172/tec-sdk, not
+ * tec-core-backend (checked 2026-11-29) — so there is no definition in code this test could import (owner
+ * review of #142). If the Kernel's list ever changes, this copy must change with it; the KB's drift check
+ * (scripts/check-drift.py) is where a code↔KB comparison of this list would belong, once the list exists
+ * in code.
+ */
 const KERNEL_EVIDENCE_STATUSES = ['verified', 'partial', 'stale', 'insufficient', 'unknown'];
 
 const SRC = join(__dirname, '..');
