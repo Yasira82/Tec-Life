@@ -394,7 +394,11 @@ test.describe('the redesign switch', () => {
     await page.getByRole('button', { name: 'شهر', exact: true }).click();
     await expect(page.getByTestId('money-net')).toHaveText('الخارج أكثر من الداخل بـ ٤٦٫٥π');
     await expect(page.getByTestId('money-in-value')).toHaveText('٢٥٫٥π');
+    // The fold says it opens (owner, 29 Nov): an arrow, ⌄ closed and ⌃ open, visible beside the label.
+    await expect(page.getByTestId('arrow-money-by-app')).toBeVisible();
+    await expect(page.getByTestId('arrow-money-by-app')).toHaveText('⌄');
     await page.getByTestId('money-by-app').locator('summary').click();
+    await expect(page.getByTestId('arrow-money-by-app')).toHaveText('⌃');
     for (const id of ['money-out-apps-ecommerce', 'money-out-apps-life', 'money-in-apps-commerce', 'money-in-apps-assets']) {
       const chip = page.getByTestId(id);
       const box = (await chip.boundingBox())!;
