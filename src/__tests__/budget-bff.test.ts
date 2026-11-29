@@ -82,6 +82,46 @@ describe('GET /api/bff/life/budget', () => {
   });
 });
 
+describe('the caps are read strictly (owner review of #136)', () => {
+  const capsWith = async (capsData: unknown) => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (u) => String(u).includes('/identity/')
+      ? res(200, { success: true, data: capsData }) : res(200, PAYS));
+    const { GET } = await import('@/app/api/bff/life/budget/route');
+    return GET(makeReq('/api/bff/life/budget?period=2026-10', 'GET', session));
+  };
+
+  it.each([
+    ['caps missing', { period: '2026-10' }],
+    ['caps: null', { period: '2026-10', caps: null }],
+    ['caps not an array', { period: '2026-10', caps: { ecommerce: '40' } }],
+    ['an item that is not valid', { period: '2026-10', caps: [{ category: 'ecommerce', cap_pi: 40 }] }],
+    ['a duplicated category', { period: '2026-10', caps: [{ category: 'ecommerce', cap_pi: '40' }, { category: 'ecommerce', cap_pi: '5' }] }],
+  ])('%s → 502, never an empty budget', async (_n, data) => {
+    const r = await capsWith(data);
+    expect(r.status).toBe(502);
+    expect((await r.json()).data).toBeUndefined();
+  });
+
+  it('a real [] stays a valid empty budget', async () => {
+    const r = await capsWith({ period: '2026-10', caps: [] });
+    expect(r.status).toBe(200);
+    const d = (await r.json()).data;
+    expect(d.lines).toEqual([]);
+    expect(d.spent_status).toBeNull();
+  });
+
+  it('the correct answer is unchanged', async () => {
+    const d = (await (await capsWith(CAPS.data)).json()).data;
+    expect(d.lines).toEqual([{ category: 'ecommerce', cap_pi: '40', spent_pi: '12.5', pct: 31.25, over: false }]);
+    expect(d.spent_status).toBeNull();
+  });
+
+  it('a tiny cap the service prints as "1e-8" is read as 0.00000001, not refused', async () => {
+    const d = (await (await capsWith({ period: '2026-10', caps: [{ category: 'assets', cap_pi: '1e-8' }] })).json()).data;
+    expect(d.lines[0]).toMatchObject({ category: 'assets', cap_pi: '0.00000001', spent_pi: '0' });
+  });
+});
+
 describe('PUT /api/bff/life/budget · DELETE /api/bff/life/budget/:category', () => {
   it('validates the cap before forwarding, then forwards to identity with the session only', async () => {
     const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(res(200, CAPS));
