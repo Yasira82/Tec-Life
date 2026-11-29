@@ -1,4 +1,4 @@
-# B2 · «Your words return» — design (rev. 2, 29 Nov 2026)
+# B2 · «Your words return» — design (rev. 3, 29 Nov 2026)
 
 **Status:** design only, for the owner's review. No code is written until it is approved.
 **This file is the one reference for B2.** Later revisions edit this file; there is no second design document.
@@ -13,6 +13,14 @@ deployed 29 Nov), whose design is `tec-life-service/docs/BACKEND_BATCH_1_DESIGN.
 - D4 resets only the marks of the chosen kinds, and says so to the person.
 
 The changes are in §3 (items 5–6), §4.2, §4.4, §5 and §6.
+
+**Revision 3** follows the owner's review of rev. 2. Rev. 2's logic and D1–D5 are approved on condition of:
+- the reset's guarantees, written out (§3.6 — the lock; the consent and the chosen kinds re-read inside the
+  transaction; all or nothing);
+- how a date becomes a local day (§4.2);
+- tests at the local midnight and for a reset racing a change of kinds (§6).
+
+The owner's approval of the endpoint's design is **not** an approval to build, merge or deploy it.
 
 ## 1. What B2 is
 
@@ -72,20 +80,31 @@ The sentence itself lives only in the journey entry, in one of six fields: `help
 5. **Rev. 2 — the mark's date in the read (D2).** `GET /words/settings` returns each hidden mark with its
    `created_at`. The column already exists, so this is a read change only. The «still useful?» answers
    already carry `updated_at`.
-6. **Rev. 2 — `POST /words/reset` (D4), a new endpoint, part of this approval.**
-   - One transaction under the person lock (batch 1 §5). For the **chosen** kinds only, it deletes:
-     - the hidden marks;
-     - the «no longer useful» answers.
-   - It does **not** touch:
-     - the consent;
-     - the chosen kinds;
-     - a «still useful» answer;
-     - anything of a kind that is not chosen.
-   - It writes one audit row, `life.words.reset`, with the two counts: never an entry id, never a word.
-   - It answers 409 if `WORDS_RETURN` is off, and is refused while a deletion is open (the guard, as for
-     every batch-1 write).
-   - **Why an endpoint and not a loop of the existing `DELETE` calls:** a loop that fails halfway leaves
-     half the sentences reset, and the screen cannot say which half.
+6. **Rev. 2 — `POST /words/reset` (D4), a new endpoint, part of this approval.** It takes **no body**: which
+   kinds are reset is read from the database, never sent by the screen. It runs as **one `personWrite`**
+   (batch 1 §5), and every guarantee below is inside that one transaction:
+
+   | Guarantee | How |
+   |---|---|
+   | **Lock** | The first statement takes the person's advisory key **shared**, the same lock as every batch-1 write. A deletion of this person (exclusive) and the reset never overlap; a change of kinds (also a `personWrite`) is not blocked by it, which is why the next row re-reads |
+   | **Deletion in progress** | After the lock, the deletion guard is asked again (`assertServing`, Layer 2). Open or held → 503 and nothing written |
+   | **Consent** | `WORDS_RETURN` is re-read **inside** the transaction, after the lock. Not granted → 409 and nothing written |
+   | **Kinds** | The chosen kinds are read from `life_words_settings` **inside** the transaction, after the lock and the consent check. The value the screen held is never used. The «Kinds» race is pinned below and tested (§6) |
+   | **Deletes** | `life_words_hidden` WHERE `user_id` = the person AND `kind` IN the kinds just read · `life_memory_answers` WHERE `user_id` = the person AND `kind` IN the kinds just read AND `answer` = `NO_LONGER_USEFUL`. No chosen kinds → nothing deleted, still audited with zero counts |
+   | **Untouched** | `STILL_USEFUL` answers, every row of an unchosen kind, the consent, the chosen kinds |
+   | **Audit** | One `life.words.reset` row **in the same transaction**: `{ hidden: n, no_longer_useful: m }`, never an entry id, a kind's sentence or a word |
+   | **Failure** | Any statement failing (a delete or the audit row) throws and the whole transaction **rolls back**: nothing deleted, nothing audited, and the screen is told it failed |
+
+   **The kinds race, pinned.** A change of kinds and a reset can overlap; both are shared-lock writes, so
+   READ COMMITTED decides. A reset reads the kinds committed when its kinds statement runs:
+   - a change committed **before** that statement → the reset uses the new kinds;
+   - a change committed **after** it → the reset used the kinds the person had when they pressed it, which is
+     what the confirmation told them.
+
+   Either way the reset is consistent with one committed set of kinds, never a mixture.
+
+   **Why an endpoint and not a loop of the existing `DELETE` calls:** a loop that fails halfway leaves half the
+   sentences reset, and the screen cannot say which half.
 
 ## 4. Frontend (Tec-Life, redesign only — the owner's account until the transition review)
 
@@ -104,6 +123,11 @@ A section of its own in Me, **not** inside «What TEC AI may read». It holds:
 
 **The day.** Every day here is the person's **local calendar day** (`localDayKey`, the phone's date, the same
 key the step answers are stored under), never UTC.
+
+**A timestamp becomes a local day on the phone, never on the server.** The server returns `created_at` and
+`updated_at` as UTC instants (ISO strings). The screen converts each one with the **device's own time zone**:
+`localDayKey(new Date(iso))`, which reads the phone's calendar. The server never sends a day, never assumes
+a zone, and the pure function takes «today» and the converter as inputs so the tests can fix both.
 
 **Stuck (D1).** The step being followed (`followedStep`, the one Today shows) is stuck when its **latest**
 answer is «not yet» and that answer's day is **today or yesterday**. A «done» or «partly» given after it means
@@ -200,6 +224,15 @@ The screen never guesses whether a sentence is hidden.
 - a new step answer during the day does not change the pick;
 - a deleted entry or a withdrawn consent → nothing, on the same day.
 
+**Unit — the local midnight (owner, rev. 2 review)** — run with a fixed device time zone that is **not**
+UTC (e.g. UTC+3):
+- a sentence hidden at **23:58 local** on day N (still day N in UTC) → it keeps its place in day N's pool;
+  on day N+1 it is **out** of the pool;
+- a sentence hidden at **00:30 local** on day N+1, when UTC is still day N → it is treated as hidden **on
+  day N+1** (today): it stays in day N+1's pool, nothing replaces it that day, and it is out on day N+2;
+- the same two cases for a «no longer useful» answer, through `updated_at`;
+- the converter is the device's: the same instant under two different device zones gives two different days.
+
 **Unit — reset (D4):**
 - the count covers marks and «no longer useful» answers of the chosen kinds only;
 - after a successful reset the count is 0;
@@ -208,9 +241,17 @@ The screen never guesses whether a sentence is hidden.
 **Backend:**
 - §3.4;
 - `GET /words/settings` returns each mark's `created_at`;
-- `POST /words/reset` on real Postgres: only the chosen kinds; «still useful» answers, unchosen kinds,
-  consent and choices untouched; one audit row with counts; 409 when off; refused while a deletion is open;
-  waits on the person lock like the other batch-1 writes;
+- `POST /words/reset` on real Postgres:
+  - only the chosen kinds; «still useful» answers, unchosen kinds, consent and choices untouched;
+  - one audit row with the counts, in the same transaction;
+  - a body sent with it is ignored (the kinds come from the database);
+  - 409 when `WORDS_RETURN` is off; 503 while a deletion is open or held;
+  - the lock seen in `pg_locks`; a deletion of the person waits for it, and it waits for that deletion;
+  - **the audit row made to fail → nothing deleted** (full rollback);
+  - **kinds changed at the same time** (paused at the seam, as in batch 1's race tests):
+    - the change commits before the reset reads its kinds → the new kinds are reset;
+    - the change commits after → the old kinds are reset;
+    - in both, the rows of the other set are untouched;
 - the batch-1 deletion paths re-run.
 
 **E2E** (redesign suite, its variables set in **both** processes):
