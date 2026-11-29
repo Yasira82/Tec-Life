@@ -3,6 +3,8 @@
  * the drawer it opened was titled «مسيرتي» — two names for one place. Arabic now says «رحلتي» everywhere.
  */
 import { describe, it, expect } from 'vitest';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { sessionCopy } from '@/lib/life/session-copy';
 import { meCopy } from '@/lib/life/me-copy';
 import { frictionCopy } from '@/lib/life/friction-copy';
@@ -20,8 +22,19 @@ describe('the journey has one name', () => {
     expect(meCopy('en').journey).toBe(sessionCopy('en').jTitle);
   });
 
-  it('the old name is gone from every Arabic text', () => {
-    expect(JSON.stringify(sessionCopy('ar'))).not.toMatch(/مسير/);
-    expect(JSON.stringify(ar)).not.toMatch(/مسير/);
+  it.each([
+    ['sessionCopy', () => sessionCopy('ar')],
+    ['meCopy', () => meCopy('ar')],
+    ['frictionCopy', () => frictionCopy('ar')],
+    ['the ar dictionary', () => ar],
+  ])('the old name is gone from %s (Arabic)', (_n, read) => {
+    expect(JSON.stringify(read())).not.toMatch(/مسير/);
+  });
+
+  it('…and from every source file a screen can show, whatever module it is in', () => {
+    const hits = readdirSync('src', { recursive: true, encoding: 'utf8' })
+      .filter((f) => /\.(ts|tsx)$/.test(f) && !f.includes('__tests__'))
+      .filter((f) => readFileSync(join('src', f), 'utf8').includes('مسير'));
+    expect(hits).toEqual([]);
   });
 });
