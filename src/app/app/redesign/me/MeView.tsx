@@ -39,6 +39,7 @@ import { Sheet } from '../Sheet';
 import { MePrivacy } from './MePrivacy';
 import { MeBudget } from './MeBudget';
 import { localDigits } from '@/lib/life/digits';
+import { Fold } from '../Fold';
 
 type Counts = { state: 'loading' } | { state: 'failed' } | { state: 'ok'; s: number; sAtLeast: boolean; c: number; cAtLeast: boolean };
 
@@ -200,8 +201,7 @@ export function MeView({ isPro, daysRemaining, onOpenJourney }: { isPro: boolean
       <div data-reused="admin-readings"><SessionReading /><OutcomesReading /></div>
 
       {/* Help, links, about, invite — folded, as reference material */}
-      <details data-testid="me-more">
-        <summary style={{ minHeight: 44, display: 'flex', alignItems: 'center', cursor: 'pointer', fontSize: 15, fontWeight: 700, color: C.text }}>{m.more}</summary>
+      <Fold testId="me-more" label={m.more} labelStyle={{ fontSize: 15, fontWeight: 700 }}>
         <div data-reused="more" style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 8 }}>
           <div style={card}>
             <div style={{ fontSize: 13, color: C.subtext }}>{t.life.feedback.hint}</div>
@@ -213,7 +213,7 @@ export function MeView({ isPro, daysRemaining, onOpenJourney }: { isPro: boolean
           </div>
           <InviteCard />
         </div>
-      </details>
+      </Fold>
 
       {signedIn && (
         <button type="button" onClick={() => { void logout(); }} style={{ ...quiet, minHeight: 48, color: C.error, borderColor: C.error, fontWeight: 800 }}>{s.logout}</button>

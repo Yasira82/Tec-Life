@@ -23,6 +23,7 @@ import { mirrorCopy, type MirrorCopy } from '@/lib/life/mirror-copy';
 import { localDigits } from '@/lib/life/digits';
 import { MirrorMoney } from './MirrorMoney';
 import { MemoryView } from './MemoryView';
+import { Fold } from '../Fold';
 import {
   PERIODS, PERIOD_DAYS, GATE, checkGate, evidenceIn, ownLessons, stepDaysDone, stepWeek, summariesIn,
   type Period,
@@ -225,10 +226,7 @@ function Learned({ m, locale, journey, today, days }: { m: MirrorCopy; locale: L
           </ul>
         )}
       <p style={{ ...muted, fontSize: 12.5 }}>{m.ownNote}</p>
-      <details data-testid="mirror-records">
-        <summary style={{ minHeight: 44, display: 'flex', alignItems: 'center', cursor: 'pointer', color: C.text, fontSize: 13.5 }}>
-          {fill(m.records, { n: items.length }, locale)}
-        </summary>
+      <Fold testId="mirror-records" label={fill(m.records, { n: items.length }, locale)}>
         <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
           {items.map((i) => (
             <li key={i.id} style={{ fontSize: 13, color: C.text, lineHeight: 1.5 }}>
@@ -237,7 +235,7 @@ function Learned({ m, locale, journey, today, days }: { m: MirrorCopy; locale: L
             </li>
           ))}
         </ul>
-      </details>
+      </Fold>
     </div>
   );
 }
