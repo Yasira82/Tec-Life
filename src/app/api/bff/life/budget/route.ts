@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { forwardLife, readGateway } from '@/lib/bff/lifeGateway';
-import { PERIOD, currentPeriod, periodBounds, spentBySource, composeBudget, readPaymentHistory, UNREADABLE, type CapRow } from '@/lib/life/money';
+import { PERIOD, currentPeriod, periodBounds, spentBySource, composeBudget, readPaymentHistory, readCaps, UNREADABLE } from '@/lib/life/money';
 
 // L1 — the caller's own budget for one month (C-106 §10 Phase 1).
 //
@@ -29,7 +29,10 @@ export async function GET(req: NextRequest) {
 
   if (!caps.ok) return NextResponse.json({ error: caps.status === 401 ? 'Unauthorized' : 'Service unavailable' }, { status: caps.status });
 
-  const capRows = ((caps.data as { caps?: CapRow[] })?.caps ?? []);
+  // The caps are the screen's own data: a missing or malformed list is not an empty budget (owner review of
+  // #136). It fails the route like an identity failure does, so both designs say «couldn't read».
+  const capRows = readCaps(caps.data);
+  if (capRows === null) return NextResponse.json({ error: 'Service unavailable' }, { status: UNREADABLE });
 
   // Spent is known only when the whole month was read. More than one page means
   // the sum would understate, and an understated "spent" reads as "under budget".

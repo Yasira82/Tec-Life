@@ -251,3 +251,50 @@ export function readPayoutsIn(data: unknown, period: string):
   }
   return { kind: 'complete', side: payoutsIn(sent, period) };
 }
+
+// ── The caps, read strictly (owner review of Tec-Life #136) ──────────────────────────────────────────────
+//
+// tec-life-service `GET /life/budget` → `{ period, caps: [{ category, cap_pi, updated_at }] }`, with
+// `cap_pi: String(r.cap_pi)` on a Prisma Decimal. A Decimal prints small values in exponent form — verified
+// with Prisma's own Decimal: 0.00000001 → "1e-8", 0.0000001 → "1e-7" — so that form is what the service
+// really sends for a tiny cap, and it is accepted and written out as the exact plain decimal.
+// Anything else is not an empty budget: a missing or malformed list, or one bad item, is UNREADABLE.
+
+/** A plain or exponent-form decimal string, written as the exact plain decimal; null when it is not one. */
+export function plainDecimal(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const m = /^(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d{1,3}))?$/.exec(raw.trim());
+  if (!m) return null;
+  const int = m[1]!; const frac = m[2] ?? ''; const exp = Number(m[3] ?? '0');
+  // Shift the point by the exponent on the digit string itself: no floating point anywhere.
+  const digits = int + frac;
+  const point = int.length + exp;
+  const whole = point <= 0 ? '0' : point >= digits.length ? digits + '0'.repeat(point - digits.length) : digits.slice(0, point);
+  const part = point <= 0 ? '0'.repeat(-point) + digits : point >= digits.length ? '' : digits.slice(point);
+  const w = whole.replace(/^0+(?=\d)/, ''); const f = part.replace(/0+$/, '');
+  return f ? `${w}.${f}` : w;
+}
+
+const CAP_CATEGORY = /^[a-z][a-z0-9_-]{0,31}$/;
+
+/**
+ * The caps from tec-life-service, or null when the answer is not exactly a list of valid caps: `caps` must be
+ * an array (a real `[]` is a valid empty budget); each item an object with a slug `category` (no duplicates)
+ * and a string `cap_pi` that is an exact, positive amount of π (≤ 8 decimals).
+ */
+export function readCaps(data: unknown): CapRow[] | null {
+  if (!isObj(data) || !Array.isArray(data.caps)) return null;
+  const out: CapRow[] = [];
+  const seen = new Set<string>();
+  for (const c of data.caps) {
+    if (!isObj(c)) return null;
+    if (typeof c.category !== 'string' || !CAP_CATEGORY.test(c.category) || seen.has(c.category)) return null;
+    seen.add(c.category);
+    const cap = plainDecimal(c.cap_pi);
+    const micro = cap === null ? null : toMicro(cap);
+    // The service's own limit: at most 12 integer digits (tec-life-service PI_CAP).
+    if (micro === null || micro <= 0n || cap!.split('.')[0]!.length > 12) return null;
+    out.push({ category: c.category, cap_pi: cap!, ...(typeof c.updated_at === 'string' ? { updated_at: c.updated_at } : {}) });
+  }
+  return out;
+}
