@@ -150,3 +150,104 @@ export function paymentsOut(rows: PaymentRow[]): CashflowSide {
   }
   return { total: fromMicro(total), lines };
 }
+
+// ── Reading an owning service's answer COMPLETELY (owner review of Tec-Life #136) ────────────────────────
+//
+// A figure is complete only when the answer it came from is the expected shape AND every row in it was
+// counted. Anything else is not a smaller number — it is an unknown, and the routes say so:
+//   'partial'      the service said there is more (hasNext === true) or its own page limit was reached;
+//   UNREADABLE     the answer is not the expected shape (no list, no explicit hasNext), or a row in it could
+//                  not be counted (a status that should not be there, an amount that is not exact, no date).
+// Missing is never 0: `payments ?? []` turned a broken answer into "spent nothing", complete.
+
+/** The status a side carries when the owning service's answer cannot be counted fully. */
+export const UNREADABLE = 502;
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+export type HistoryRead = { kind: 'complete'; rows: PaymentRow[] } | { kind: 'partial' } | { kind: 'unreadable' };
+
+/**
+ * payment-service `GET /payment/history` → `{ payments: [...], pagination: { hasNext } }`. Complete only when
+ * `payments` is a list of objects and `pagination.hasNext` is EXPLICITLY false.
+ */
+export function readPaymentHistory(data: unknown): HistoryRead {
+  if (!isObj(data) || !Array.isArray(data.payments) || !data.payments.every(isObj)) return { kind: 'unreadable' };
+  const p = data.pagination;
+  if (!isObj(p) || typeof p.hasNext !== 'boolean') return { kind: 'unreadable' };
+  if (p.hasNext) return { kind: 'partial' };
+  return { kind: 'complete', rows: data.payments as PaymentRow[] };
+}
+
+/** Completed payments as the out side, with the rows that could not be counted. */
+export function paymentsOutCounted(rows: PaymentRow[]): { side: CashflowSide; skipped: number } {
+  let skipped = 0;
+  for (const r of rows) if (r.status !== 'completed' || toMicro(r.amount) === null) skipped += 1;
+  return { side: paymentsOut(rows), skipped };
+}
+
+export interface PayoutRow { status?: unknown; amount?: unknown; sent_at?: unknown; created_at?: unknown; source?: unknown }
+
+/** commerce-service `payouts/mine` returns at most this many (payout.service.ts `listMine`). */
+export const PAYOUTS_READ_CAP = 200;
+
+/**
+ * The one timestamp shape accepted for a payout (owner review of #137). commerce-service returns Prisma rows
+ * as they are, with no serializer of its own, so a DateTime reaches JSON through Date.prototype.toISOString():
+ * `2026-10-02T10:00:00.000Z`. Accepted: that ISO 8601 form — date, `T`, time to the second, optional
+ * fraction (1–3 digits), and `Z` or an explicit `±HH:MM` offset. NOT accepted, though Date.parse takes them:
+ * `Oct 2 2026`, `2026-10-02` (no time), `2026-10-02 10:00:00` (no T), `2026-02-30T…` (rolled to 2 March),
+ * `…T24:00:00Z`, a leap second, an offset beyond ±14:00 or with minutes ≥ 60.
+ */
+const ISO_INSTANT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?(Z|([+-])(\d{2}):(\d{2}))$/;
+
+/** A real instant in the accepted shape, normalized to UTC ISO — or null when the value is not one. */
+export function isoInstant(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const m = ISO_INSTANT.exec(v);
+  if (!m) return null;
+  const [y, mo, d, h, mi, sec] = [m[1], m[2], m[3], m[4], m[5], m[6]].map(Number) as [number, number, number, number, number, number];
+  const ms = m[7] ? Number(m[7].padEnd(3, '0')) : 0;
+  if (h > 23 || mi > 59 || sec > 59) return null;
+  // The calendar date must be the one written: Date.UTC rolls 30 February into March; refuse it instead.
+  const local = Date.UTC(y, mo - 1, d, h, mi, sec, ms);
+  const back = new Date(local);
+  if (back.getUTCFullYear() !== y || back.getUTCMonth() !== mo - 1 || back.getUTCDate() !== d) return null;
+  let offsetMin = 0;
+  if (m[8] !== 'Z') {
+    const oh = Number(m[10]); const om = Number(m[11]);
+    if (om > 59 || oh * 60 + om > 14 * 60) return null;
+    offsetMin = (m[9] === '-' ? -1 : 1) * (oh * 60 + om);
+  }
+  return new Date(local - offsetMin * 60_000).toISOString();
+}
+
+/**
+ * commerce-service `GET /commerce/payouts/mine` → `{ payouts: [...] }`. Verified in commerce `listMine`
+ * (owner review of #137): the rows are the newest 200 by `created_at` (`orderBy: { created_at: 'desc' },
+ * take: 200`), while the month's in side counts a payout by `sent_at` (falling back to `created_at`).
+ * The two dates differ — a payout created before the month can be sent inside it — so a list cut by creation
+ * date proves NOTHING about what was sent in the month. At the cap the side is therefore 'partial', always:
+ * completeness cannot be proven within this contract.
+ *
+ * Below the cap it is complete only when every SENT payout has an exact amount and a REAL date (`sent_at`,
+ * or `created_at` when there is no `sent_at`): an unreadable date is refused, never dropped from the total.
+ * Dates are passed on normalized to ISO, so the month comparison is on real instants, not on text.
+ */
+export function readPayoutsIn(data: unknown, period: string):
+  { kind: 'complete'; side: CashflowSide } | { kind: 'partial' } | { kind: 'unreadable' } {
+  if (!isObj(data) || !Array.isArray(data.payouts) || !data.payouts.every(isObj)) return { kind: 'unreadable' };
+  const rows = data.payouts as PayoutRow[];
+  if (rows.length >= PAYOUTS_READ_CAP) return { kind: 'partial' };
+  const sent: PayoutRow[] = [];
+  for (const r of rows) {
+    if (r.status !== 'SENT') continue;
+    if (toMicro(r.amount) === null) return { kind: 'unreadable' };
+    // The date payoutsIn will use: sent_at when present (it must then be real), else created_at.
+    const hasSent = r.sent_at !== undefined && r.sent_at !== null;
+    const at = hasSent ? isoInstant(r.sent_at) : isoInstant(r.created_at);
+    if (at === null) return { kind: 'unreadable' };
+    sent.push({ ...r, sent_at: at, created_at: at });
+  }
+  return { kind: 'complete', side: payoutsIn(sent, period) };
+}
