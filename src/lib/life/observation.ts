@@ -7,7 +7,7 @@
 //   method           how it was counted: a key from METHODS below, each with its definition in plain words —
 //                    the screens show that definition in the person's language, by key;
 //   evidence_count   the number of INDEPENDENT DAYS behind it;
-//   evidence_status  'insufficient' | 'preliminary' — never a stable pattern, never a percentage;
+//   display_readiness 'not_enough' | 'preliminary' — whether, and how cautiously, it may be SHOWN (below);
 //   generated_at     when it was computed;
 //   review_at        when it stops being current (Patterns and Friction: 7 days); Memory has none.
 // A Pattern also carries `group_days`: the independent days in each compared group, for the screen to show.
@@ -16,17 +16,31 @@
 // claim 5 days a group without handing over records that show them. A Pattern's records each name their
 // group; the days are counted per group from those records.
 //
-// What the two statuses mean:
+// display_readiness — what it means, and what it is NOT (owner decision, 2026-11-29; KB
+// audits/GOAL_MEASUREMENT_SPEC_v1.0_2026-11-29.md §17). Until then this field was named after the evidence status, with
+// 'insufficient' | 'preliminary'; it was renamed because it answers a different question from C-47 §10's
+// evidence status:
+//   'not_enough'   the display conditions the method defines are not met — the observation is NOT shown;
+//   'preliminary'  the conditions for a first display are met — shown with a clear caution («ملاحظة أولية»),
+//                  never described as a stable pattern.
 //   Pattern            'preliminary' = every group the method defines has at least 5 independent days (the
-//                      minimum is fixed, not a parameter); otherwise 'insufficient' and it is never shown.
+//                      minimum is fixed, not a parameter); otherwise 'not_enough'.
 //   Friction, Memory   always 'preliminary': they describe the person's own records as they are and compare
 //                      nothing, so no minimum applies — the word says "a reading of records", not "proven".
+// Its limits, fixed:
+//   • it decides only whether, and how cautiously, an observation may be shown (canShow is its only reader);
+//   • it is NOT the quality of the evidence: C-47 §10's five statuses (verified · partial · stale ·
+//     insufficient · unknown) are untouched, and none of those words is a value here;
+//   • it never enters scoring, ranking, a verdict or any automated decision (display-readiness.test.ts fails
+//     if any module but this one reads it).
 //
 // Pure: no clock of its own, no storage. Nothing here keeps a copy of the person's words.
 // No screen uses it yet: the screens come in their own PRs.
 
 export type ObservationKind = 'pattern' | 'friction' | 'memory';
-export type EvidenceStatus = 'insufficient' | 'preliminary';
+export type DisplayReadiness = 'not_enough' | 'preliminary';
+/** Every value display_readiness can take — fixed. */
+export const DISPLAY_READINESS: readonly DisplayReadiness[] = ['not_enough', 'preliminary'];
 
 /**
  * How an observation was counted. The definition is the contract's reference text; each screen shows it in
@@ -72,7 +86,7 @@ export interface Observation<T = unknown> {
   period: Period;
   method: MethodKey;
   evidence_count: number;
-  evidence_status: EvidenceStatus;
+  display_readiness: DisplayReadiness;
   generated_at: string;
   review_at: string | null;
   /** Pattern only: independent days per group, computed from the records. null for Friction and Memory. */
@@ -112,15 +126,15 @@ export function daysPerGroup(records: readonly SourceRecord[]): Record<string, n
 }
 
 /**
- * 'preliminary' only when there are at least two groups and EVERY group has at least
+ * A Pattern's display readiness: 'preliminary' only when there are at least two groups and EVERY group has at least
  * PATTERN_MIN_DAYS_PER_GROUP independent days. The minimum is fixed here and cannot be passed in
  * (owner review of #135). Refuses (throws) a count that is not a whole number ≥ 0.
  */
-export function evidenceStatus(groupDays: readonly number[]): EvidenceStatus {
+export function displayReadiness(groupDays: readonly number[]): DisplayReadiness {
   for (const n of groupDays) {
     if (!Number.isSafeInteger(n) || n < 0) throw new Error(`observation: ${String(n)} is not a day count`);
   }
-  return groupDays.length >= 2 && groupDays.every((n) => n >= PATTERN_MIN_DAYS_PER_GROUP) ? 'preliminary' : 'insufficient';
+  return groupDays.length >= 2 && groupDays.every((n) => n >= PATTERN_MIN_DAYS_PER_GROUP) ? 'preliminary' : 'not_enough';
 }
 
 /** When an observation of this kind stops being current; null for Memory. */
@@ -138,10 +152,10 @@ export function isStale(o: Pick<Observation, 'review_at'>, now: Date): boolean {
   return !Number.isFinite(at) || now.getTime() >= at;
 }
 
-/** Whether a screen may show it at all: never when stale; a Pattern only with preliminary evidence. */
-export function canShow(o: Pick<Observation, 'kind' | 'review_at' | 'evidence_status'>, now: Date): boolean {
+/** Whether a screen may show it at all: never when stale; a Pattern only when its display readiness is 'preliminary'. */
+export function canShow(o: Pick<Observation, 'kind' | 'review_at' | 'display_readiness'>, now: Date): boolean {
   if (isStale(o, now)) return false;
-  return o.kind !== 'pattern' || o.evidence_status === 'preliminary';
+  return o.kind !== 'pattern' || o.display_readiness === 'preliminary';
 }
 
 export interface ObservationInput<T> {
@@ -179,10 +193,10 @@ export function makeObservation<T>(input: ObservationInput<T>): Observation<T> {
   }
 
   let group_days: Record<string, number> | null = null;
-  let evidence_status: EvidenceStatus = 'preliminary';
+  let display_readiness: DisplayReadiness = 'preliminary';
   if (kind === 'pattern') {
     // The groups are the method's own, fixed in advance (owner review of #135): a record in any other group
-    // is refused, and EVERY defined group is counted — a group with no records is 0 days, so insufficient.
+    // is refused, and EVERY defined group is counted — a group with no records is 0 days, so not_enough.
     const allowed = m.groups ?? [];
     for (const r of input.source_records) {
       if (!allowed.includes(r.group as string)) throw new Error(`observation: group ${String(r.group)} is not defined for ${method}`);
@@ -190,7 +204,7 @@ export function makeObservation<T>(input: ObservationInput<T>): Observation<T> {
     if (allowed.length < 2) throw new Error(`observation: ${method} does not define two groups`);
     const counted = daysPerGroup(input.source_records);
     group_days = Object.fromEntries(allowed.map((g) => [g, counted[g] ?? 0]));
-    evidence_status = evidenceStatus(Object.values(group_days));
+    display_readiness = displayReadiness(Object.values(group_days));
   }
 
   // Newest first, a copy — the caller's array and records are never changed.
@@ -202,7 +216,7 @@ export function makeObservation<T>(input: ObservationInput<T>): Observation<T> {
     period: { from: period.from, to: period.to },
     method,
     evidence_count: independentDays(source_records),
-    evidence_status,
+    display_readiness,
     generated_at: now.toISOString(),
     review_at: reviewAt(kind, now),
     group_days,
