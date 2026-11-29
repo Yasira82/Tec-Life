@@ -104,9 +104,18 @@ export function MeBudget() {
       <div style={card}>{body}</div>
 
       {view && view.unallocated.length > 0 && (
-        <p data-testid="budget-unallocated" style={{ margin: 0, fontSize: 13, color: C.subtext, lineHeight: 1.6 }}>
-          {b.noCap}: {view.unallocated.map((u) => `${appLabel(u.source, b.other)} ${pi(u.spent)}π`).join(' · ')}
-        </p>
+        // Each app and its amount in an element of its own, its direction isolated (<bdi>): written as one
+        // sentence, a Latin name, Arabic digits and «π» run together in an RTL line and the browser joins
+        // neighbouring names into one left-to-right block — the amounts land beside the wrong apps.
+        <div data-testid="budget-unallocated" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, fontSize: 13, color: C.subtext, lineHeight: 1.6 }}>
+          <span>{b.noCap}:</span>
+          {view.unallocated.map((u) => (
+            <bdi key={u.source} data-testid={`budget-unallocated-${u.source}`}
+              style={{ border: `1px solid ${C.border}`, borderRadius: 999, padding: '2px 10px', whiteSpace: 'nowrap' }}>
+              <bdi>{appLabel(u.source, b.other)}</bdi> <bdi>{pi(u.spent)}π</bdi>
+            </bdi>
+          ))}
+        </div>
       )}
 
       {view && saveFailed && (
