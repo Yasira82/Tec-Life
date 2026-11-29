@@ -421,6 +421,35 @@ test.describe('the redesign switch', () => {
     expect(small).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
   });
+  test('My mirror in Arabic, Pi Browser width: Life Memory — newest first, obstacles collapsed, the filter, 44×44, nothing sideways', async ({ context, page }) => {
+    await signIn(context, page, LISTED, await sign(LISTED), 'ar');
+    const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+    await page.route('**/api/bff/life/journey', (r) => r.fulfill(ok({ keeping: true, entries: [
+      { id: 'e1', problem: 'p', understanding: 'u', step: null, step_outcome: null, created_at: day(3), helped: 'أمشي بعد الغدا مباشرة', triggers: 'لما أكون زهقان بليل' },
+      { id: 'e2', problem: 'p', understanding: 'u', step: 'x', step_outcome: 'PARTLY', created_at: day(1), measure_kind: 'NUMBER', measure_label: 'السجاير في اليوم',
+        measure_period: 'DAY', baseline_value: 15, baseline_at: day(6), followup_value: 9, followup_at: day(1), followup_status: 'MEASURED' },
+    ] })));
+    await page.route('**/api/bff/life/goals', (r) => r.fulfill(ok({ goals: [{ id: 'g1', title: 'أقلّل السجاير', description: null, status: 'ACTIVE', target_date: null, target_amount: null, progress: 0, created_at: day(9), updated_at: day(9) }] })));
+    await page.route('**/api/bff/life/self', (r) => r.fulfill(ok({ keeping: true, statement: 'أنا بقيت شخص بيتحكم في وقته', updated_at: day(5) })));
+    await page.goto('/app');
+    await page.getByRole('navigation').last().getByRole('button', { name: 'مرآتي', exact: true }).click();
+    const memory = page.getByTestId('mirror-memory');
+    await expect(memory.getByRole('heading', { name: 'ذاكرة رحلتك' })).toBeVisible();
+    const kinds = await memory.locator('[data-testid^="memory-item-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
+    expect(kinds).toEqual(['memory-item-measure', 'memory-item-helped', 'memory-item-obstacle', 'memory-item-becoming', 'memory-item-goal_started']);
+    await expect(page.getByTestId('memory-measure')).toContainText('١٥');
+    const obstacle = page.getByTestId('memory-item-obstacle');
+    await expect(obstacle).not.toContainText('زهقان');
+    await obstacle.getByTestId('memory-obstacle-show').click();
+    await expect(obstacle).toContainText('لما أكون زهقان بليل');
+    await page.getByTestId('memory-filter-results').click();
+    expect(await memory.locator('[data-testid^="memory-item-"]').count()).toBe(2);
+    const small = await memory.locator('button').evaluateAll((bs) => bs
+      .map((b) => { const r = b.getBoundingClientRect(); return { n: (b.textContent || '').trim().slice(0, 24), w: r.width, h: r.height }; })
+      .filter((x) => x.w && x.h && Math.min(x.w, x.h) < 43.5).map((x) => `${x.n} ${Math.round(x.w)}×${Math.round(x.h)}`));
+    expect(small).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  });
 });
 
 test.describe('the redesign switch in Pi Browser', () => {
