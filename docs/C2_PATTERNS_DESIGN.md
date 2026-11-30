@@ -1,7 +1,16 @@
-# C2 · Life Patterns «after a conversation» — design (rev. 1, 30 Nov 2026) — **for review, no code**
+# C2 · Life Patterns «after a conversation» — design (rev. 2, 30 Nov 2026) — **for review, no code**
 
 **Status: Draft, for the owner's review.** Approving it allows the PRs in §11, each with its own review. Merging and
-deploying each need their own word.
+deploying each need their own word. No backend or frontend work starts before the final version is approved.
+
+**Revision 2** follows the owner's review of rev. 1, which approved the direction and D1–D5 in principle (D4 with
+the switch's optional nature stated, D5 as a review point only), with one **blocking** change:
+- **Completeness must be stated by the API contract, never inferred from a count** (§3.1, §5 condition 4). Rev. 1
+  read «fewer than 500 entries» as a complete read. The code shows it is not even guaranteed today: the 500 limit is
+  enforced at write time by a count followed by a create, with no lock, so two saves at 499 can make 501, and the
+  read then silently drops the oldest. And the entries and their step days are read in two separate queries.
+- **Data minimisation and retention** (§3.1, §7): the read C2 uses carries only what C2 needs, and turning
+  `DISCOVERIES` on changes no retention.
 
 **This file is the one reference for C2.** Later revisions edit this file; there is no second design document.
 
@@ -58,19 +67,49 @@ or percentage; any AI.
 
 ## 3. Where the data comes from
 
-All of it is already served; C2 adds no table.
+C2 adds no table and stores nothing. It needs **one new read** (§3.1), because the existing journey read can state
+neither completeness nor minimisation.
 
-| Data | Read | Note |
+| Data | Source | Note |
 |---|---|---|
-| Answered days | `GET /journey?days=60` (batch 1, item 4) — each entry's `days[]` | The person's own calendar day, as their phone sent it. 60 is the server's cap |
-| Days a summary was kept | the same read — each entry's `created_at` | Converted to the **phone's** local day, `localDayKey(new Date(created_at))` |
-| Permission | `DISCOVERIES` (batch 1, not grantable yet) | §7 |
+| Answered days | `life_step_days` (`day`, `answer`) of the person's kept entries, in the window | The person's own calendar day, as their phone sent it |
+| Days a summary was kept | `life_journey_entries.created_at` of every kept entry | Converted to the **phone's** local day, `localDayKey(new Date(created_at))` |
+| Permission | `DISCOVERIES` (batch 1, not grantable yet) + `JOURNEY` kept | Both checked **on the server** (§3.1) |
 
-- The BFF journey route forwards `days` (today it forwards nothing): one validated parameter, `1`–`60`, anything
-  else 400 before the gateway is called.
-- Entries exist only while JOURNEY is kept. JOURNEY off → no entries → nothing to compute (§5).
+- Entries exist only while JOURNEY is kept. JOURNEY off → nothing to compute (§5).
 - A deleted summary takes its answered days with it, and its summary day stops counting; the next computation
   shows that at once (there is no stored result).
+
+### 3.1 The read: `GET /identity/life/patterns/days?days=N` (new, read-only)
+
+**Why not the existing `GET /journey?days=60`:**
+- it cannot say whether it is complete: it takes at most 500 entries and says nothing when it stops there, and the
+  500 limit itself is not guaranteed at write time (no lock between the count and the create);
+- its two queries (entries, then step days) are not one snapshot;
+- it carries every summary's text (problem, understanding, step, what helped…), which C2 does not need.
+
+**The contract:**
+
+```
+GET /identity/life/patterns/days?days=N         N = decimal digits 1–60; anything else, or repeated → 400
+→ 200 { complete: true,
+        window_start: "YYYY-MM-DD",               the first day included (the batch 1 §3.2 formula)
+        summaries: [{ id, created_at }],          EVERY kept entry of the caller, no text
+        answered:  [{ entry_id, day, answer }] }  EVERY step answer of those entries with day >= window_start
+→ 403 when JOURNEY is not kept or DISCOVERIES is not granted   (the server enforces the permission, P6)
+```
+
+- **`complete` is a promise of the contract,** not a count. The server reads both lists in **one transaction**
+  (`REPEATABLE READ`, so both come from the same snapshot) and **with no `take`**. If it ever has to stop early
+  (a hard safety cap, `PATTERN_READ_MAX = 2000` summaries, read as cap + 1), it returns `complete: false` and no
+  partial lists. It never returns a partial list labelled complete.
+- **The screen trusts only `complete === true`.** `false`, a missing field (an older backend), any other value or
+  any shape error → **unknown** (§5), which shows nothing.
+- **Minimal:** ids, instants, days and answers only. No summary text, no step text, no measure, no feeling, no
+  goal. The screen opens the records it cites through the existing journey screen.
+- **Owner only:** the caller from the verified token (P6); no parameter names anyone else. Reads of the caller's own
+  records are not audited, as every other own read in Life.
+- **BFF:** `GET /api/bff/life/patterns/days`, validating `days` the same way (anything else 400, nothing forwarded).
 
 ## 4. Deriving the groups (pure, `src/lib/life/patterns.ts`)
 
@@ -98,7 +137,7 @@ The screen is in exactly one state. Each is decided from the records just read; 
 |---|---|---|
 | **off** | `DISCOVERIES` not granted | Nothing in My mirror. The switch in Me explains it (§7) |
 | **journey off** | JOURNEY not kept | Nothing (there are no records to read). Me says that Patterns need the journey kept |
-| **unknown** | the journey read failed, or its shape is wrong | **Nothing.** An unread journey is never «not enough» and never a result: unknown is neither positive nor negative evidence |
+| **unknown** | the read failed (403 included), its shape is wrong, or it is not `complete: true` | **Nothing.** An unread or partly read journey is never «not enough» and never a result: unknown is neither positive nor negative evidence |
 | **not enough** | read fine, but the gate (below) is not passed | One quiet line (D3) |
 | **preliminary** | the gate is passed | The comparison, labelled «ملاحظة أولية» (§6) |
 
@@ -109,9 +148,8 @@ The screen is in exactly one state. Each is decided from the records just read; 
    gives at most one `after` day), and it is tested so that a future change to the rule cannot break it silently;
 3. **the window holds the whole comparison:** the answered days span at least **14 calendar days** from the first
    to the last (D2). Five busy days in one week say little about the person's days;
-4. **the read is complete:** the journey answers at most 500 entries and does not say when it stopped there. So
-   500 entries or more returned → older entries may be missing → the state is **unknown**, not a smaller
-   comparison.
+4. **the read is complete:** `complete === true` in the response (§3.1). Anything else is **unknown**, not
+   «not enough» and not a smaller comparison. The screen never infers completeness from a count.
 
 If any one fails → **not enough**. The screen never says which condition failed as a target to reach (§5.1).
 
@@ -142,10 +180,15 @@ state:
 
 ## 7. `DISCOVERIES` — the permission, and what it holds
 
-- **It holds nothing.** C2 computes in the browser from the journey it has just read; no result, count or date is
-  stored anywhere. The consent is the permission to compute and show.
-- **Off unless turned on.** No row = no (as every Life consent). A switch in Me, in the same group as «your words
-  return», with one sentence on what it does.
+- **It holds nothing.** C2 computes in the browser from the read it has just made; no result, count or date is
+  stored anywhere, on the server or the phone. The consent is the permission to read the days and show the
+  comparison.
+- **It changes no retention.** Turning it on writes only the consent row. The records it reads are the journey's
+  own, kept and deleted exactly as today (deleting a summary, withdrawing JOURNEY, purge, erasure). Turning it off
+  deletes nothing extra, because nothing extra exists.
+- **The read carries only what C2 needs** (§3.1): no text of any kind.
+- **Off unless turned on, and optional** (owner, rev. 1 review). No row = no (as every Life consent). A switch in Me,
+  beside «your words return», saying what it does and that Life works the same without it.
 - **Backend PR:** remove `DISCOVERIES` from `NOT_YET_GRANTABLE`, with the checked SQL step batch 1 §3.5 requires
   for a rollback after a grant. Granting and withdrawing are audited, as every consent change. Withdrawing removes
   the card at once (the next render reads the consent).
@@ -189,9 +232,17 @@ each with what is and is not on screen. The unknown state shows nothing, never �
 
 **Copy:** 12 languages; no counts in «not enough»; no percentage anywhere; no forbidden words.
 
-**BFF:** `days` validated (1–60, anything else 400, nothing forwarded); the session is the owner.
+**BFF:** `days` validated (1–60, anything else 400, nothing forwarded); the session is the owner; GET only.
 
-**Backend:** `DISCOVERIES` grantable, audited, withdrawn → refused reads; the rollback step.
+**Backend:**
+- `DISCOVERIES` grantable, audited; the rollback step.
+- The read (§3.1): 403 without JOURNEY, 403 without DISCOVERIES; `days` validated; only the caller's records; no text
+  field in the response (a test lists the keys); `complete: true` with every summary and every answer in the window
+  (real Postgres); `complete: false` and empty lists when the safety cap is exceeded (cap + 1 rows); both lists from
+  one snapshot (a concurrent write between them cannot appear in one list and not the other).
+
+**Frontend, completeness:** `complete` false, missing, `"true"`, `1` → unknown; a 403 → unknown; only `true` with
+a valid shape is read.
 
 **E2E (redesign suite, Arabic, Pi Browser width):** not enough · preliminary from fixtures · 44×44 · nothing
 sideways.
@@ -203,13 +254,16 @@ is said plainly in the PR; the comparison is verified by fixtures until real day
 
 1. KB record of the numbers and this direction (session 69 §9).
 2. This design → the owner's review → approval.
-3. **Backend PR:** `DISCOVERIES` grantable + the rollback step.
-4. **Frontend PR:** `patterns.ts`, the BFF `days`, the card in My mirror, the switch in Me, copy, tests.
+3. **Backend PR:** `DISCOVERIES` grantable + the rollback step + the read of §3.1. No migration.
+4. **Frontend PR:** `patterns.ts`, the BFF route, the card in My mirror, the switch in Me, copy, tests.
 5. **Separate small PR:** the distribution report in Life (§8).
 
 **Rollback:** revert the frontend PR (nothing is stored). The backend step is reversed by the checked SQL step.
 
 ## 12. Decisions for the owner
+
+**Approved in principle on rev. 1 (owner, 30 Nov):** D1 · D2 · D3 · D5 as recommended; D4 with the switch's optional
+nature stated (§7). D5 is a review point only, never a launch gate or a basis to generalise. **Open: D6.**
 
 | # | Question | Recommendation | Why |
 |---|---|---|---|
@@ -218,3 +272,4 @@ is said plainly in the PR; the comparison is verified by fixtures until real day
 | **D3** | What «not enough» shows | **One quiet line, no counts** (§9) | Says the feature exists without a target to reach. The alternative is to show nothing at all |
 | **D4** | Where the switch lives | **Me, beside «your words return»** | One place for what Life may compute and show back |
 | **D5** | The revisit point for a wider launch | **5 or more people with 10+ answered days in 30**, then a review | A floor to look again, never an automatic launch |
+| **D6** | How completeness is proven | **A new minimal read** with `complete` stated by the contract (§3.1) | It proves completeness from one snapshot, carries no text, and lets the server enforce DISCOVERIES. The alternative, adding `complete` to `GET /journey`, keeps every summary's text in a read C2 does not need it for. Either one is an API change, and needs this approval |
