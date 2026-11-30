@@ -38,6 +38,7 @@ import { SocialLinks } from '@/components/social/SocialLinks';
 import { Sheet } from '../Sheet';
 import { MePrivacy } from './MePrivacy';
 import { MeBudget } from './MeBudget';
+import { MeWords } from './MeWords';
 import { localDigits } from '@/lib/life/digits';
 import { Fold } from '../Fold';
 
@@ -161,6 +162,9 @@ export function MeView({ isPro, daysRemaining, onOpenJourney }: { isPro: boolean
       <MeBudget />
 
       <MePrivacy onDeleted={afterDeletion} />
+
+      {/* B2 — «your words return»: its own section, never inside «What TEC AI may read». */}
+      <MeWords key={becomingKey} />
 
       {/* Subscription */}
       <div data-reused="life-pro"><LifePro isPro={isPro} daysRemaining={daysRemaining} /></div>

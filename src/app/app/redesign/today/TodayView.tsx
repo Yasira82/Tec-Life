@@ -9,6 +9,9 @@
 // /conversations, /goals — and the step's answer is the existing setStepToday: no new endpoint,
 // and the screen changes only after the server says yes.
 // C1 adds at most one friction point between the step and the closest goal, from the same reads.
+// B2 adds, right under the step, at most one sentence the person wrote — only while they turned «your words
+// return» on and the step is stuck (docs/B2_WORDS_RETURN_DESIGN.md §4.2). Its two reads fail on their own:
+// anything unread shows no sentence (unknown is no).
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { C, goldA } from '@/lib-client/palette';
 import { useTranslation } from '@/lib/i18n';
@@ -26,6 +29,12 @@ import { closestGoal, coachState, partOfDay } from '@/lib/life/today';
 import { todayFriction } from '@/lib/life/friction';
 import { frictionCopy } from '@/lib/life/friction-copy';
 import { FrictionNote } from '../FrictionNote';
+import { wordsToday } from '@/lib/life/words-return';
+import { wordsCopy, kindName } from '@/lib/life/words-copy';
+import {
+  readWordsSettings, readMemoryAnswers, hideSentence, answerSentence,
+  type WordsSettings, type MemoryAnswers, type MemoryAnswerValue,
+} from '@/lib-client/life/words';
 import type { Resume } from '../../components/ProblemSession';
 
 const card: CSSProperties = {
@@ -71,6 +80,15 @@ export function TodayView({ onTalk, onContinue, onGoals, onMenu, onJourney }: {
       : j));
   }, []);
 
+  // B2: the settings (on/off, kinds, hidden marks) and the «still useful?» answers. null = not read.
+  const [words, setWords] = useState<WordsSettings | null>(null);
+  const [answers, setAnswers] = useState<MemoryAnswers | null>(null);
+  const loadWords = useCallback(() => {
+    void readWordsSettings().then(setWords);
+    void readMemoryAnswers().then(setAnswers);
+  }, []);
+  useEffect(() => { loadWords(); }, [loadWords]);
+
   // One read of the goals for the screen: the closest goal and the friction point use the same list.
   const goals = useGoals();
 
@@ -94,6 +112,11 @@ export function TodayView({ onTalk, onContinue, onGoals, onMenu, onJourney }: {
         {journey.state === 'failed' && <Failed text={t.failed} retry={t.retry} onRetry={loadJourney} />}
         {journey.state === 'ok' && <StepCard journey={journey.value} onAnswered={onAnswered} />}
       </section>
+
+      {journey.state === 'ok' && (
+        <WordsCard journey={journey.value} settings={words} answers={answers}
+          onSettings={setWords} onAnswers={setAnswers} onReread={loadWords} />
+      )}
 
       {/* C1 — at most one friction point (owner): only once the goals AND the journey are read, so a part
           that could not be read never makes the point wrong — it just does not appear. */}
@@ -215,6 +238,73 @@ function StepCard({ journey, onAnswered }: { journey: Journey; onAnswered: (id: 
       {saved === 'failed' && <div role="alert" style={{ fontSize: 12.5, color: C.text }}>{c.failed}</div>}
       <div data-testid="today-week" style={{ fontSize: 13, color: C.subtext, lineHeight: 1.6 }}>{localDigits(locale, c.week(review.done, review.partly))}</div>
     </div>
+  );
+}
+
+/**
+ * B2 — one sentence the person wrote, from the followed step's own summary, verbatim (§4.2). Shown only when
+ * every read is in and the rule says so; a hide or «no longer useful» removes it, and nothing replaces it today.
+ * Nothing is stored on the device: the sentence is the journey's, read every time.
+ */
+function WordsCard({ journey, settings, answers, onSettings, onAnswers, onReread }: {
+  journey: Journey; settings: WordsSettings | null; answers: MemoryAnswers | null;
+  onSettings: (s: WordsSettings) => void; onAnswers: (a: MemoryAnswers) => void; onReread: () => void;
+}) {
+  const { locale } = useTranslation();
+  const w = wordsCopy(locale);
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState<'idle' | 'noted' | 'failed'>('idle');
+  const today = localDayKey();
+  const entry = journey.keeping ? followedStep(journey.entries) : null;
+  const pick = wordsToday({ journeyKept: journey.keeping, entry, settings, answers, today });
+  if (!pick || !settings || !answers) return null;
+
+  const created = localDigits(locale, new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long' }).format(new Date(pick.createdAt)));
+  // The event's day is the phone's day AT THE TAP (§3.7, §4.2) — read inside the handler, never the day the card
+  // was drawn: a screen left open across midnight sends the new day (owner review of #148).
+  const act = async (write: (day: string) => Promise<boolean>, apply: (day: string) => void) => {
+    if (busy) return;
+    const day = localDayKey();
+    setBusy(true); setSaved('idle');
+    const ok = await write(day);
+    setBusy(false);
+    // Nothing on screen changes until the server has kept it; then the server's state is read again.
+    if (!ok) { setSaved('failed'); return; }
+    apply(day); setSaved('noted'); onReread();
+  };
+  const answer = (a: MemoryAnswerValue) => act((day) => answerSentence(pick.entryId, pick.kind, a, day), (day) => onAnswers({
+    ...answers,
+    answers: [...answers.answers.filter((x) => !(x.entry_id === pick.entryId && x.kind === pick.kind)),
+      { entry_id: pick.entryId, kind: pick.kind, answer: a, local_day: day, updated_at: new Date().toISOString() }],
+  }));
+  const hide = () => act((day) => hideSentence(pick.entryId, pick.kind, day), (day) => onSettings({
+    ...settings, hidden: [...settings.hidden, { entry_id: pick.entryId, kind: pick.kind, local_day: day, created_at: new Date().toISOString() }],
+  }));
+
+  return (
+    <section data-testid="today-words" aria-labelledby="today-words-h" style={card}>
+      <div id="today-words-h" style={eyebrow}>{w.todayTitle} · {kindName(locale, pick.kind)}</div>
+      <div data-testid="today-words-text" translate="no" style={{ fontSize: 16, fontWeight: 600, color: C.text, lineHeight: 1.6, whiteSpace: 'pre-wrap' }}><bdi>{pick.text}</bdi></div>
+      <div style={{ fontSize: 12.5, color: C.subtext }}>{fill(w.from, { d: created })}</div>
+      <div style={{ fontSize: 13.5, color: C.subtext }}>{w.ask}</div>
+      <div role="group" aria-label={w.ask} style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+        {(['STILL_USEFUL', 'NO_LONGER_USEFUL'] as const).map((a) => {
+          const on = a === 'STILL_USEFUL' && pick.still;
+          return (
+            <button key={a} type="button" data-testid={`today-words-${a}`} aria-pressed={on} disabled={busy} onClick={() => void answer(a)} style={{
+              minHeight: 48, borderRadius: 12, cursor: 'pointer', fontSize: 14, fontWeight: on ? 700 : 500,
+              background: on ? goldA(0.16) : 'transparent', color: on ? C.gold : C.text,
+              border: `1px solid ${on ? C.gold : C.border}`, padding: '0 6px',
+            }}>{a === 'STILL_USEFUL' ? w.still : w.noLonger}</button>
+          );
+        })}
+      </div>
+      <button type="button" data-testid="today-words-hide" disabled={busy} onClick={() => void hide()} style={{
+        minHeight: 44, borderRadius: 12, border: 'none', background: 'transparent', color: C.subtext, fontSize: 13.5, cursor: 'pointer', alignSelf: 'flex-start', padding: '0 4px',
+      }}>{w.hide}</button>
+      {saved === 'noted' && <div role="status" style={{ fontSize: 12.5, color: C.subtext }}>{w.noted}</div>}
+      {saved === 'failed' && <div role="alert" style={{ fontSize: 12.5, color: C.text }}>{w.failed}</div>}
+    </section>
   );
 }
 

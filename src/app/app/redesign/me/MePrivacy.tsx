@@ -211,7 +211,7 @@ export function MePrivacy({ onDeleted }: { onDeleted?: (cat: 'JOURNEY' | 'CONVER
 }
 
 /** A switch: a 44×26 pill inside a 52×44 target. */
-function Switch({ on, disabled, label, onChange }: { on: boolean; disabled: boolean; label: string; onChange: (v: boolean) => void }) {
+export function Switch({ on, disabled, label, onChange }: { on: boolean; disabled: boolean; label: string; onChange: (v: boolean) => void }) {
   return (
     <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)}
       style={{ width: 52, minHeight: 44, flex: 'none', border: 'none', background: 'transparent', display: 'grid', placeItems: 'center', cursor: 'pointer', padding: 0 }}>
