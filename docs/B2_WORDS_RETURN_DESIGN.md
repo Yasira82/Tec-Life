@@ -1,4 +1,4 @@
-# B2 · «Your words return» — design (rev. 4, 30 Nov 2026)
+# B2 · «Your words return» — design (rev. 5, 30 Nov 2026)
 
 **Status:** design only, for the owner's review. No code is written until it is approved.
 **This file is the one reference for B2.** Later revisions edit this file; there is no second design document.
@@ -31,6 +31,16 @@ The owner's approval of the endpoint's design is **not** an approval to build, m
   (§4.4), one of the allowed actions. The backend refuses every other path (§3.8).
 
 The changes are in §3 (items 7–8), §4.2, §5, §6 and §7.
+
+**Revision 5** follows the owner's review of rev. 4, which approved §3.7 and §3.8 in substance and asked for:
+- **a real ordering between the reset and a change of an answer**, including when no row exists yet — the
+  person key is shared by both, so it alone orders nothing (§3.9, new);
+- two concurrent tests on real Postgres that prove each order's outcome (§6);
+- the policy for a request without `local_day` (§3.7);
+- the date check said for what it is: a range check, not proof that the phone's clock is right (§3.7).
+
+§3.9 replaces rev. 3's `FOR UPDATE` on the settings row: one mechanism now orders every write of this
+feature, with or without a row.
 
 ## 1. What B2 is
 
@@ -98,19 +108,19 @@ The sentence itself lives only in the journey entry, in one of six fields: `help
 
    | Guarantee | How |
    |---|---|
-   | **Lock** | The first statement takes the person's advisory key **shared**, the same lock as every batch-1 write. A deletion of this person (exclusive) and the reset never overlap. A change of kinds also takes it shared, so the advisory key alone does not order the two — the **Kinds** row does |
+   | **Lock** | The first statement takes the person's advisory key **shared**, the same lock as every batch-1 write, so a deletion of this person (exclusive) and the reset never overlap. The second takes the person's **words key exclusive** (§3.9), which orders the reset against every other write of this feature — a change of kinds, an answer, a hide — whether or not a row exists |
    | **Deletion in progress** | After the lock, the deletion guard is asked again (`assertServing`, Layer 2). Open or held → 503 and nothing written |
    | **Consent** | `WORDS_RETURN` is re-read **inside** the transaction, after the lock. Not granted → 409 and nothing written |
-   | **Kinds** | The chosen kinds are read from `life_words_settings` **inside** the transaction, after the lock and the consent check, with `SELECT … FOR UPDATE` on the person's settings row. The value the screen held is never used. A change of kinds writes that same row, so the two are serialized on it (below) |
+   | **Kinds** | The chosen kinds are read from `life_words_settings` **inside** the transaction, after both locks and the consent check. The value the screen held is never used. A change of kinds holds the same words key, so it has either committed before the reset reads or waits until the reset commits (below) |
    | **Deletes** | `life_words_hidden` WHERE `user_id` = the person AND `kind` IN the kinds just read · `life_memory_answers` WHERE `user_id` = the person AND `kind` IN the kinds just read AND `answer` = `NO_LONGER_USEFUL`. No chosen kinds → nothing deleted, still audited with zero counts |
    | **Untouched** | `STILL_USEFUL` answers, every row of an unchosen kind, the consent, the chosen kinds |
    | **Audit** | One `life.words.reset` row **in the same transaction**: `{ hidden: n, no_longer_useful: m }`, never an entry id, a kind's sentence or a word |
    | **Failure** | Any statement failing (a delete or the audit row) throws and the whole transaction **rolls back**: nothing deleted, nothing audited, and the screen is told it failed |
 
-   **The kinds race, pinned — serialized on the settings row.** `PUT /words/settings` updates the person's
-   settings row, which takes that row's lock until its transaction ends; the reset reads the row `FOR UPDATE`.
-   - A change **in flight** when the reset reads → the reset **waits** for it to commit, then reads (READ
-     COMMITTED) and uses the **new** kinds.
+   **The kinds race, pinned — serialized on the words key (§3.9; rev. 3 used `FOR UPDATE` on the settings row,
+   which orders nothing when the row does not exist yet).**
+   - A change **in flight** when the reset starts → the reset **waits** on the words key until the change
+     commits, then reads (READ COMMITTED) and uses the **new** kinds.
    - A reset that read first → the change waits until the reset has committed; the reset used the kinds the
      person had when they pressed it, which is what the confirmation told them.
    - No settings row yet → no chosen kinds → nothing to reset (zero counts, audited).
@@ -129,8 +139,17 @@ The sentence itself lives only in the journey entry, in one of six fields: `help
      day says exactly what the rule needs; a time zone would say more about where the person is than Life
      needs to know, so it is not kept.
    - **Validated like the step answers:** the same `parseStepDay` (within one day of the server's UTC date,
-     else 400). Required on both writes from B2's build on; a missing or malformed day → 400, nothing
-     written.
+     else 400). **This is a range check, not proof that the phone's clock is right.** It stops a day that is
+     impossible (a week ahead, a year back); a phone whose clock is wrong by less than a day is believed, as it
+     is for the step answers. The day is the person's own claim about their own calendar, used only to order
+     their own events — no one else's data and no money depends on it.
+   - **A request without `local_day` (rev. 5 — the policy for older clients): refused with 400, nothing
+     written, no transitional fallback.** Checked across the code (30 Nov): **no client calls these routes
+     today** — not Tec-Life (current design or redesign), not the Hub, not any service; the only reference
+     is the controller itself. The backend deploys before the frontend (§7), and in that window there is
+     nobody to break. The first client of these routes is B2's frontend, which always sends the day. A
+     server-side default (the server's UTC day) is refused on purpose: it would quietly store the wrong day
+     for anyone east or west of UTC near midnight, which is the exact error §3.7 exists to remove.
    - **Written with the event, in the same statement:** a new mark → its day; an answer created or
      **changed** → the day of that change (the answer and its day move together).
    - **Read:** `GET /words/settings` returns `{ entry_id, kind, local_day }` per mark, and
@@ -151,11 +170,44 @@ The sentence itself lives only in the journey entry, in one of six fields: `help
    - `POST /words/reset` (item 6) is the one path that removes a `NO_LONGER_USEFUL` answer, besides the
      deletions that remove everything (entry deleted, JOURNEY withdrawn, purge, erasure);
    - `STILL_USEFUL` → `NO_LONGER_USEFUL` stays allowed (that is the answer on Today);
-   - these checks run **inside** the answer's `personWrite`, on the row as it is after the lock, never on
-     what the screen last saw.
+   - these checks run **inside** the answer's `personWrite`, on the row as it is after **both** locks (the
+     person key, then the words key — §3.9), never on what the screen last saw.
 
    This narrows two batch-1 routes. No screen calls them today (the answers have no screen yet), so no
    behaviour anyone has seen changes.
+9. **Rev. 5 — one ordering for every write of this feature: the person's «words key».**
+   - **The problem (owner's review of rev. 4):** every batch-1 write takes the person key **shared**. Shared
+     with shared does not wait, so a reset and a change of an answer could run side by side. A row lock does
+     not close it either: when the answer row does not exist yet, there is nothing to lock, and an `upsert`
+     racing a `DELETE` has no order.
+   - **The mechanism:** a second advisory key per person, `life:words:<user_id>`, taken **exclusive**
+     (`pg_advisory_xact_lock`, released at COMMIT/ROLLBACK) as the **second** statement of every
+     transaction that writes this feature's rows:
+     - `POST /words/reset`;
+     - `PUT …/memory-answer` and `DELETE …/memory-answer/:kind`;
+     - `PUT /words/hidden` and `DELETE /words/hidden/:entryId/:kind`;
+     - `PUT /words/settings`;
+     - `setJourneyMemory` (editing a summary's words deletes that field's answer and mark — batch 1).
+
+     An advisory key does not need a row, so «no row yet» is ordered exactly like «a row exists».
+   - **The order of the locks, always the same:** the person key first (shared for these writes, exclusive
+     for deletions), then the words key. Deletions take only the person key, exclusively, so they never hold
+     the words key. Every transaction takes the keys in that one order, so two of them can never each hold
+     what the other waits for: no deadlock.
+   - **What it guarantees** (READ COMMITTED: each statement reads what was committed when it starts):
+     - **reset first** → it deletes the «no longer useful» answer and commits; the `PUT` waited on the words
+       key, then reads the row after the lock: it is gone → it **creates** a fresh answer with its own
+       `local_day`;
+     - **`PUT` first** (e.g. «no longer useful» on a sentence that had no answer — **no row before**) → it
+       inserts and commits; the reset waited, then reads the committed row → it **deletes** it (a chosen
+       kind);
+     - **`PUT` of «still useful» over an existing «no longer useful», racing a reset:** if the `PUT` locks
+       first it is refused (409, §3.8) and writes nothing, then the reset deletes the row; if the reset locks
+       first the row is gone, so the `PUT` creates «still useful».
+
+     Never both at once, never half of each.
+   - **Cost:** these writes are one person's taps, so one waiting for another lasts milliseconds. The words
+     key is per person, so different people never wait for each other.
 
 ## 4. Frontend (Tec-Life, redesign only — the owner's account until the transition review)
 
@@ -320,8 +372,22 @@ UTC (e.g. UTC+3):
 - **§3.8 on real Postgres:** `NO_LONGER_USEFUL` → `STILL_USEFUL` → 409 and the row unchanged (answer and day);
   `DELETE` of a `NO_LONGER_USEFUL` answer → 409 and the row kept; `DELETE` of a `STILL_USEFUL` one → allowed;
   `STILL_USEFUL` → `NO_LONGER_USEFUL` → allowed, with the new day; the reset still removes `NO_LONGER_USEFUL`;
-  the check sees the row after the lock (a race with a reset: the reset first → the row is gone → the PUT
-  creates a fresh answer; the PUT first → the reset removes the result if it is «no longer useful»);
+  the check sees the row after both locks;
+- **§3.9 — the reset and an answer, concurrent, on real Postgres** (each side paused at a seam after taking
+  the words key, as in batch 1's race tests; the waiting side seen in `pg_locks` as a wait on that advisory
+  key, before the other commits):
+  - **reset first, a «no longer useful» row before**: the reset holds the key and is
+    paused; a `PUT` of «still useful» starts and is seen **waiting**; the reset commits (row deleted) → the
+    `PUT` proceeds, finds no row, creates «still useful» with its day. End: exactly one row, «still useful»;
+  - **`PUT` first, no row before**: no answer row → a `PUT` of «no longer useful» holds the key and is paused
+    before its commit; the reset starts and is seen **waiting**; the `PUT` commits → the reset reads the row
+    and deletes it. End: no row; the reset's audit counts it (`no_longer_useful: 1`);
+  - **`PUT` of «still useful» over «no longer useful», `PUT` first**: refused 409 inside its lock; the reset
+    then deletes the row. End: no row;
+  - **control**: with the words key removed from the code, the «`PUT` first, no row before» case ends with a
+    «no longer useful» row left behind (the reset read before the insert committed) — **the test must fail
+    then**;
+  - the same pair for a hide (`PUT /words/hidden`) racing the reset;
 - `POST /words/reset` on real Postgres:
   - only the chosen kinds; «still useful» answers, unchosen kinds, consent and choices untouched;
   - one audit row with the counts, in the same transaction;
@@ -330,12 +396,14 @@ UTC (e.g. UTC+3):
   - the lock seen in `pg_locks`; a deletion of the person waits for it, and it waits for that deletion;
   - **the audit row made to fail → nothing deleted** (full rollback);
   - **kinds changed at the same time** (paused at the seam, as in batch 1's race tests):
-    - a change paused **before its commit** while the reset reads → the reset is seen **waiting** in
+    - a change paused **before its commit**, holding the words key → the reset is seen **waiting** on it in
       `pg_locks`; after the change commits, the reset resets the **new** kinds;
-    - the reset paused after its `FOR UPDATE` read → the change is seen waiting; the reset resets the **old**
-      kinds; the change then commits;
+    - the reset paused after it read the kinds (holding the words key) → the change is seen waiting; the reset
+      resets the **old** kinds; the change then commits;
     - in both, the rows of the other set are untouched;
-    - control: with `FOR UPDATE` removed, the first case resets the old kinds — the test must fail then;
+    - control: with the words key removed, the first case resets the old kinds — the test must fail then;
+  - **no deadlock**: a deletion of the person (person key exclusive), a reset and two answers started together
+    all finish, in some order, with no `deadlock detected`, repeated many times;
 - the batch-1 deletion paths re-run.
 
 **E2E** (redesign suite, its variables set in **both** processes):
