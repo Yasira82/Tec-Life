@@ -23,6 +23,7 @@ import { mirrorCopy, type MirrorCopy } from '@/lib/life/mirror-copy';
 import { localDigits } from '@/lib/life/digits';
 import { MirrorMoney } from './MirrorMoney';
 import { MemoryView } from './MemoryView';
+import { PatternsCard } from './PatternsCard';
 import { Fold } from '../Fold';
 import {
   PERIODS, PERIOD_DAYS, GATE, checkGate, evidenceIn, ownLessons, stepDaysDone, stepWeek, summariesIn,
@@ -134,6 +135,11 @@ export function MirrorView({ onTalk }: { onTalk: () => void }) {
         journeyState={journey.state === 'ok' && !today ? 'loading' : journey.state}
         onRetryJourney={loadJourney}
       />
+
+      {/* C2 — Life Patterns (docs/C2_PATTERNS_DESIGN.md): the weekly discovery, after the memory (Mockup 2). Its
+          own read; it shows nothing unless the comparison may be shown, or one quiet line when there are not
+          enough days. */}
+      <PatternsCard />
 
       <section data-testid="mirror-learned" aria-labelledby="mirror-q2">
         <h2 id="mirror-q2" style={h2}>{m.q2}</h2>

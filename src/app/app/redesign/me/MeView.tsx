@@ -39,6 +39,7 @@ import { Sheet } from '../Sheet';
 import { MePrivacy } from './MePrivacy';
 import { MeBudget } from './MeBudget';
 import { MeWords } from './MeWords';
+import { MePatterns } from './MePatterns';
 import { localDigits } from '@/lib/life/digits';
 import { Fold } from '../Fold';
 
@@ -165,6 +166,9 @@ export function MeView({ isPro, daysRemaining, onOpenJourney }: { isPro: boolean
 
       {/* B2 — «your words return»: its own section, never inside «What TEC AI may read». */}
       <MeWords key={becomingKey} />
+
+      {/* C2 — Life Patterns: its own switch, beside «your words return»; optional, off until turned on. */}
+      <MePatterns key={`p-${becomingKey}`} />
 
       {/* Subscription */}
       <div data-reused="life-pro"><LifePro isPro={isPro} daysRemaining={daysRemaining} /></div>
