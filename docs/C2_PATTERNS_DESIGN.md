@@ -1,7 +1,14 @@
-# C2 · Life Patterns «after a conversation» — design (rev. 5, 30 Nov 2026) — **for review, no code**
+# C2 · Life Patterns «after a conversation» — design (rev. 5, 30 Nov 2026) — **Design Approved** (owner, 30 Nov)
 
-**Status: Draft, for the owner's review.** Approving it allows the PRs in §11, each with its own review. Merging and
-deploying each need their own word. No backend or frontend work starts before the final version is approved.
+**Status: Design Approved (owner, 30 Nov 2026), on rev. 5.** The approval covers the design only: it allows the
+backend PR. The backend merge needs its own review; the frontend PR waits for the backend's approval; the
+distribution-report PR is separate; every production deploy needs its own word.
+
+**Conditions the owner set for the backend PR's review:**
+- `kept_day` is validated **on the server** by the same rules as a step day, and the client cannot change it after
+  the summary is kept;
+- the two reads of §3.1 run inside **one PostgreSQL transaction at `REPEATABLE READ`**, not as two consecutive
+  queries.
 
 **Revision 2** follows the owner's review of rev. 1, which approved the direction and D1–D5 in principle (D4 with
 the switch's optional nature stated, D5 as a review point only), with one **blocking** change:
@@ -365,7 +372,7 @@ each with what is and is not on screen. The unknown state shows nothing, never �
 
 **Backend:**
 - `DISCOVERIES` grantable, audited; the rollback step.
-- The read (§3.1): 403 without JOURNEY, 403 without DISCOVERIES; `days` validated; only the caller's records; no text
+- The read (§3.1): 403 without JOURNEY, 403 without DISCOVERIES; any query string → 400 (no parameter exists, rev. 5); only the caller's records; no text
   field in the response (a test lists the keys); `complete: true` with every summary and every answer in the bounds
   (real Postgres).
 - **The bounds (rev. 3, owner's four tests), on real Postgres:**
