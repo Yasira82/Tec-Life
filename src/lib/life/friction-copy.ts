@@ -5,23 +5,35 @@
 import type { Locale } from '@/lib/i18n/locales';
 import type { FrictionMethod } from './friction';
 
-export interface FrictionCopy {
+type BaseMethod = Exclude<FrictionMethod, 'progress_stopped'>;
+
+/** The words of the first four rules, as stored per language. C1-advanced's rule is merged in below (PROGRESS). */
+interface StoredCopy {
   /** Today's card title. */
   title: string;
   /** Short state next to a goal (goal rules only). */
   badge: Record<'no_steps' | 'steps_none_ticked', string>;
-  state: Record<FrictionMethod, string>;
+  state: Record<BaseMethod, string>;
   /** An optional way forward — always with «or leave it» where it is a suggestion. */
   hint: Partial<Record<FrictionMethod, string>>;
   action: { firstStep: string; withCoach: string; openGoals: string };
   how: string;
   /** «How do we know this?» — the record itself (owner review of #144). */
   src: { lastChange: string; stepsHead: string; answer: string; measure: string; openGoal: string; openJourney: string };
-  method: Record<FrictionMethod, string>;
-  review: Record<FrictionMethod, string>;
+  method: Record<BaseMethod, string>;
+  review: Record<BaseMethod, string>;
 }
 
-const en: FrictionCopy = {
+export interface FrictionCopy extends Omit<StoredCopy, 'badge' | 'state' | 'method' | 'review' | 'src'> {
+  /** `progress_stopped`'s badge takes `{d}`, the day of the last logged step. */
+  badge: Record<'no_steps' | 'steps_none_ticked' | 'progress_stopped', string>;
+  state: Record<FrictionMethod, string>;
+  method: Record<FrictionMethod, string>;
+  review: Record<FrictionMethod, string>;
+  src: StoredCopy['src'] & { lastStep: string };
+}
+
+const en: StoredCopy = {
   title: 'Where did the journey stop?',
   badge: { no_steps: 'No steps', steps_none_ticked: 'Steps not followed up' },
   state: {
@@ -51,7 +63,7 @@ const en: FrictionCopy = {
   },
 };
 
-const COPY: Partial<Record<Locale, FrictionCopy>> = {
+const COPY: Partial<Record<Locale, StoredCopy>> = {
   en,
   ar: {
     title: 'أين توقفت الرحلة؟',
@@ -354,4 +366,120 @@ const COPY: Partial<Record<Locale, FrictionCopy>> = {
   },
 };
 
-export const frictionCopy = (locale: Locale): FrictionCopy => COPY[locale] ?? en;
+// C1-advanced — «progress stopped since…» (docs/C1_ADVANCED_DESIGN.md, rev. 3, D6): the record, never the person.
+// `{d}` the day of the last logged step; `{n}` the calendar days since it. No «you stopped», no «only».
+interface ProgressWords { badge: string; state: string; hint: string; method: string; review: string; lastStep: string }
+const PROGRESS: Partial<Record<Locale, ProgressWords>> & { en: ProgressWords } = {
+  en: {
+    badge: 'No progress logged since {d}',
+    state: 'The last progress logged on this goal was on {d}. Nothing has been logged since — {n} days.',
+    hint: 'You can log progress on the goal, or leave it as it is.',
+    method: 'The rule: an active goal with logged progress, and no step logged for 14 days or more. Today is {n} days after the last one.',
+    review: 'Checked again whenever progress is logged, and on every visit.',
+    lastStep: 'Last step logged: {d}. A correction (lowering the total) is not counted as a step.',
+  },
+  ar: {
+    badge: 'لا تقدّم مسجّل منذ {d}',
+    state: 'آخر تقدّم سُجّل في هذا الهدف كان يوم {d}. لم يُسجَّل شيء بعده — {n} يومًا.',
+    hint: 'يمكنك تسجيل تقدّم في الهدف، أو تركه كما هو.',
+    method: 'القاعدة: هدف نشط سُجّل فيه تقدّم، ولم تُسجَّل فيه خطوة منذ ١٤ يومًا أو أكثر. اليوم بعد آخر خطوة بـ {n} يومًا.',
+    review: 'يُراجَع عند تسجيل أي تقدّم، وفي كل زيارة.',
+    lastStep: 'آخر خطوة مسجّلة: {d}. التصحيح (إنقاص المجموع) لا يُحسب خطوة.',
+  },
+  es: {
+    badge: 'Sin avance registrado desde el {d}',
+    state: 'El último avance registrado en esta meta fue el {d}. No se ha registrado nada desde entonces — {n} días.',
+    hint: 'Puedes registrar un avance en la meta, o dejarla como está.',
+    method: 'La regla: una meta activa con avances registrados y ningún paso registrado en 14 días o más. Hoy es {n} días después del último.',
+    review: 'Se revisa al registrar cualquier avance, y en cada visita.',
+    lastStep: 'Último paso registrado: {d}. Una corrección (bajar el total) no cuenta como paso.',
+  },
+  fr: {
+    badge: 'Aucun progrès noté depuis le {d}',
+    state: 'Le dernier progrès noté sur cet objectif date du {d}. Rien n’a été noté depuis — {n} jours.',
+    hint: 'Tu peux noter un progrès sur l’objectif, ou le laisser tel quel.',
+    method: 'La règle : un objectif actif avec des progrès notés, et aucune étape notée depuis 14 jours ou plus. Aujourd’hui, {n} jours après la dernière.',
+    review: 'Revu à chaque progrès noté, et à chaque visite.',
+    lastStep: 'Dernière étape notée : {d}. Une correction (baisser le total) ne compte pas comme une étape.',
+  },
+  pt: {
+    badge: 'Nenhum progresso registrado desde {d}',
+    state: 'O último progresso registrado nesta meta foi em {d}. Nada foi registrado desde então — {n} dias.',
+    hint: 'Você pode registrar um progresso na meta, ou deixá-la como está.',
+    method: 'A regra: uma meta ativa com progresso registrado e nenhum passo registrado há 14 dias ou mais. Hoje são {n} dias depois do último.',
+    review: 'Revisado sempre que um progresso é registrado, e a cada visita.',
+    lastStep: 'Último passo registrado: {d}. Uma correção (baixar o total) não conta como passo.',
+  },
+  tr: {
+    badge: '{d} tarihinden beri ilerleme kaydı yok',
+    state: 'Bu hedefe kaydedilen son ilerleme {d} tarihindeydi. O günden beri bir şey kaydedilmedi — {n} gün.',
+    hint: 'Hedefe ilerleme kaydedebilir ya da olduğu gibi bırakabilirsin.',
+    method: 'Kural: ilerleme kaydedilmiş, 14 gün veya daha uzun süredir adım kaydedilmemiş etkin bir hedef. Bugün son adımdan {n} gün sonra.',
+    review: 'Her ilerleme kaydında ve her ziyarette yeniden kontrol edilir.',
+    lastStep: 'Son kaydedilen adım: {d}. Bir düzeltme (toplamı azaltmak) adım sayılmaz.',
+  },
+  ru: {
+    badge: 'Нет отмеченного прогресса с {d}',
+    state: 'Последний прогресс по этой цели был отмечен {d}. С тех пор ничего не отмечено — {n} дн.',
+    hint: 'Ты можешь отметить прогресс по цели или оставить её как есть.',
+    method: 'Правило: активная цель с отмеченным прогрессом, где шаг не отмечался 14 дней или больше. Сегодня — {n} дн. после последнего.',
+    review: 'Проверяется заново при каждом отмеченном прогрессе и при каждом посещении.',
+    lastStep: 'Последний отмеченный шаг: {d}. Исправление (уменьшение суммы) шагом не считается.',
+  },
+  hi: {
+    badge: '{d} से कोई प्रगति दर्ज नहीं',
+    state: 'इस लक्ष्य पर आख़िरी प्रगति {d} को दर्ज हुई थी। उसके बाद कुछ दर्ज नहीं हुआ — {n} दिन।',
+    hint: 'आप लक्ष्य पर प्रगति दर्ज कर सकते हैं, या उसे वैसे ही छोड़ सकते हैं।',
+    method: 'नियम: एक सक्रिय लक्ष्य जिस पर प्रगति दर्ज हुई हो, और 14 दिन या उससे ज़्यादा से कोई कदम दर्ज न हुआ हो। आज आख़िरी कदम के {n} दिन बाद है।',
+    review: 'हर बार प्रगति दर्ज होने पर, और हर बार आने पर फिर से जाँचा जाता है।',
+    lastStep: 'आख़िरी दर्ज कदम: {d}। सुधार (कुल घटाना) को कदम नहीं गिना जाता।',
+  },
+  id: {
+    badge: 'Tidak ada kemajuan dicatat sejak {d}',
+    state: 'Kemajuan terakhir yang dicatat pada tujuan ini adalah tanggal {d}. Sejak itu tidak ada yang dicatat — {n} hari.',
+    hint: 'Kamu bisa mencatat kemajuan pada tujuan ini, atau membiarkannya.',
+    method: 'Aturannya: tujuan aktif yang pernah dicatat kemajuannya, dan tidak ada langkah dicatat selama 14 hari atau lebih. Hari ini {n} hari setelah yang terakhir.',
+    review: 'Diperiksa lagi setiap kali kemajuan dicatat, dan di setiap kunjungan.',
+    lastStep: 'Langkah terakhir dicatat: {d}. Koreksi (menurunkan total) tidak dihitung sebagai langkah.',
+  },
+  vi: {
+    badge: 'Không có tiến độ được ghi từ {d}',
+    state: 'Tiến độ gần nhất được ghi cho mục tiêu này là ngày {d}. Từ đó đến nay chưa ghi gì — {n} ngày.',
+    hint: 'Bạn có thể ghi tiến độ cho mục tiêu, hoặc để nguyên.',
+    method: 'Quy tắc: một mục tiêu đang hoạt động đã có tiến độ được ghi, và không có bước nào được ghi trong 14 ngày trở lên. Hôm nay là {n} ngày sau lần cuối.',
+    review: 'Được kiểm tra lại mỗi khi ghi tiến độ, và mỗi lần mở.',
+    lastStep: 'Bước được ghi gần nhất: {d}. Một lần sửa (giảm tổng) không được tính là một bước.',
+  },
+  ko: {
+    badge: '{d} 이후 기록된 진행 없음',
+    state: '이 목표에 마지막으로 기록된 진행은 {d}입니다. 그 이후로 기록된 것이 없습니다 — {n}일.',
+    hint: '목표에 진행을 기록하거나, 그대로 둘 수 있습니다.',
+    method: '규칙: 진행이 기록된 적 있는 활성 목표에 14일 이상 단계가 기록되지 않은 경우. 오늘은 마지막 기록 후 {n}일째입니다.',
+    review: '진행을 기록할 때마다, 그리고 방문할 때마다 다시 확인합니다.',
+    lastStep: '마지막으로 기록된 단계: {d}. 수정(합계를 줄이는 것)은 단계로 세지 않습니다.',
+  },
+  zh: {
+    badge: '自 {d} 起没有记录进展',
+    state: '这个目标上一次记录进展是在 {d}。此后没有记录 — {n} 天。',
+    hint: '你可以为这个目标记录进展，或者保持原样。',
+    method: '规则：一个记录过进展的进行中目标，14 天或更久没有记录步骤。今天距离上一次 {n} 天。',
+    review: '每次记录进展时以及每次访问时都会重新检查。',
+    lastStep: '最后记录的步骤：{d}。更正（减少总数）不算作一个步骤。',
+  },
+};
+
+export const frictionCopy = (locale: Locale): FrictionCopy => {
+  const b = COPY[locale] ?? en;
+  const p = PROGRESS[locale] ?? PROGRESS.en;
+  return {
+    ...b,
+    badge: { ...b.badge, progress_stopped: p.badge },
+    state: { ...b.state, progress_stopped: p.state },
+    hint: { ...b.hint, progress_stopped: p.hint },
+    method: { ...b.method, progress_stopped: p.method },
+    review: { ...b.review, progress_stopped: p.review },
+    src: { ...b.src, lastStep: p.lastStep },
+  };
+};
+/** For tests: every language with its own words for progress_stopped. */
+export const PROGRESS_COPY_LOCALES = Object.keys(PROGRESS) as Locale[];

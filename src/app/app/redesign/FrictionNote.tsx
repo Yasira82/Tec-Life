@@ -14,6 +14,18 @@ import { frictionCopy } from '@/lib/life/friction-copy';
 import { fill } from '@/lib/life/today-copy';
 import { localDigits } from '@/lib/life/digits';
 
+/** A calendar day (YYYY-MM-DD) in the screen's language and digits. */
+const dayText = (locale: Parameters<typeof localDigits>[0], day: string) =>
+  localDigits(locale, new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`)));
+
+/** The short state beside a goal (goal rules only); `progress_stopped` names the day of the last logged step. */
+export function frictionBadge(friction: Friction, locale: Parameters<typeof localDigits>[0]): string | null {
+  const k = frictionCopy(locale);
+  const m = friction.method;
+  if (m === 'progress_stopped') return friction.value.lastStepDay ? fill(k.badge.progress_stopped, { d: dayText(locale, friction.value.lastStepDay) }) : null;
+  return m === 'no_steps' || m === 'steps_none_ticked' ? k.badge[m] : null;
+}
+
 const btn: CSSProperties = {
   minHeight: 44, borderRadius: 12, border: `1px solid ${C.border}`, background: 'transparent',
   color: C.text, fontSize: 14, cursor: 'pointer', padding: '0 16px', alignSelf: 'flex-start',
@@ -30,8 +42,8 @@ export function FrictionNote({ friction, action, onAction, onOpenSource, testId 
   const [open, setOpen] = useState(false);
   const m = friction.method;
   const v = friction.value;
-  const n = v.stepCount !== null ? localDigits(locale, v.stepCount) : '';
-  const date = (day: string) => localDigits(locale, new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`)));
+  const n = v.stepCount !== null ? localDigits(locale, v.stepCount) : v.daysWithout !== null ? localDigits(locale, v.daysWithout) : '';
+  const date = (day: string) => dayText(locale, day);
   const days = [...new Set(friction.source_records.map((r) => r.day))].sort();
   const d = new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).format(days.map(date));
   const hint = k.hint[m];
@@ -41,7 +53,7 @@ export function FrictionNote({ friction, action, onAction, onOpenSource, testId 
       <p style={{ margin: 0, fontSize: 15, color: C.text, lineHeight: 1.6 }}>
         {v.measureLabel !== null
           ? <>{k.state[m].split('{l}')[0]}<bdi translate="no">{v.measureLabel}</bdi>{k.state[m].split('{l}')[1]}</>
-          : fill(k.state[m], { n })}
+          : fill(k.state[m], { n, d: v.lastStepDay ? date(v.lastStepDay) : '' })}
       </p>
       {hint && <p style={{ margin: 0, fontSize: 13.5, color: C.subtext, lineHeight: 1.6 }}>{hint}</p>}
       {action && onAction && <button type="button" onClick={onAction} style={btn}>{action}</button>}
@@ -72,6 +84,9 @@ function Source({ friction, date, k, locale, testId }: {
   const v = friction.value;
   const day = friction.source_records[0]!.day;
   const box: CSSProperties = { margin: 0, padding: '8px 10px', borderRadius: 10, background: C.surface2, color: C.text, listStyle: 'none' };
+  if (friction.method === 'progress_stopped' && v.lastStepDay) {
+    return <p data-testid={testId} style={box}>{fill(k.src.lastStep, { d: date(v.lastStepDay) })}</p>;
+  }
   if (friction.method === 'no_steps' || friction.method === 'steps_none_ticked') {
     return (
       <div data-testid={testId} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>

@@ -45,6 +45,8 @@ async function signIn(context: BrowserContext, page: Page, name: string, token: 
 const ok = (data: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data }) });
 const SHAPES: Record<string, unknown> = {
   '/api/bff/life/goals': { goals: [] },
+  // C1-advanced: in step with the empty goals above. A test that serves goals serves this read too.
+  '/api/bff/life/goals/last-progress': { goals: [] },
   '/api/bff/life/skills': { skills: [] },
   '/api/bff/life/journey': { keeping: true, entries: [] },
   '/api/bff/life/conversations': { keeping: true, configured: true, conversations: [] },
@@ -130,6 +132,7 @@ test.describe('the redesign switch', () => {
     await page.route('**/api/bff/life/goals', (r) => r.fulfill(ok({ goals: [
       { id: 'g1', title: 'أتعلم البرمجة', description: null, status: 'ACTIVE', target_date: null, target_amount: null, progress: 0, created_at: new Date(Date.now() - 20 * 86_400_000).toISOString(), updated_at: new Date(Date.now() - 2 * 86_400_000).toISOString() },
     ] })));
+    await page.route('**/api/bff/life/goals/last-progress', (r) => r.fulfill(ok({ goals: [{ goal_id: 'g1', last_step_at: null }] })));
     await page.goto('/app');
     const card = page.getByTestId('today-friction');
     await expect(card).toContainText('أين توقفت الرحلة؟');
@@ -157,6 +160,47 @@ test.describe('the redesign switch', () => {
     // My goals: the goal's one state.
     await page.getByRole('navigation').last().getByRole('button', { name: 'أهدافي', exact: true }).click();
     await expect(page.getByTestId('goal-priority-friction')).toContainText('لا توجد خطوات');
+  });
+
+  test('C1-advanced «لا تقدّم مسجّل» in Arabic, Pi Browser width: the day of the last step, «how do we know», My goals; a read out of step → no goal state at all — 44×44, nothing sideways (docs/C1_ADVANCED_DESIGN.md)', async ({ context, page }) => {
+    await signIn(context, page, LISTED, await sign(LISTED), 'ar');
+    const at = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+    const goals = [
+      { id: 'g1', title: 'أدّخر ١٠٠π', description: '- [x] فتحت حساب', status: 'ACTIVE', target_date: null, target_amount: 100, progress: 30, created_at: at(60), updated_at: at(30) },
+      { id: 'g2', title: 'أتعلم البرمجة', description: null, status: 'ACTIVE', target_date: null, target_amount: null, progress: 0, created_at: at(10), updated_at: at(2) },
+    ];
+    let inStep = true;
+    await page.route('**/api/bff/life/goals', (r) => r.fulfill(ok({ goals })));
+    await page.route('**/api/bff/life/goals/last-progress', (r) => r.fulfill(ok({ goals: inStep
+      ? [{ goal_id: 'g1', last_step_at: at(20) }, { goal_id: 'g2', last_step_at: null }]
+      : [{ goal_id: 'g1', last_step_at: at(20) }, { goal_id: 'g2', last_step_at: null }, { goal_id: 'g2', last_step_at: null }] })));
+    await page.goto('/app');
+    const card = page.getByTestId('today-friction');
+    // The stopped goal comes before the younger goal's «no steps» (§4 precedence).
+    await expect(page.getByTestId('today-friction-note')).toHaveAttribute('data-method', 'progress_stopped');
+    await expect(card).toContainText('أدّخر ١٠٠π');
+    await expect(card).toContainText('آخر تقدّم سُجّل في هذا الهدف كان يوم');
+    await expect(card).toContainText('٢٠ يومًا');
+    await page.getByTestId('today-friction-note-how').click();
+    await expect(page.getByTestId('today-friction-note-source')).toContainText('آخر خطوة مسجّلة:');
+    expect(await card.textContent()).not.toMatch(/[0-9]/);
+    const small = await card.locator('button').evaluateAll((bs) => bs
+      .map((b) => { const r = b.getBoundingClientRect(); return { n: (b.textContent || '').trim().slice(0, 24), w: r.width, h: r.height }; })
+      .filter((x) => x.w && x.h && (x.h < 43.5 || x.w < 43.5)).map((x) => `${x.n} ${Math.round(x.w)}×${Math.round(x.h)}`));
+    expect(small).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+    // «افتح أهدافي» lands on My goals, where the goal shows its one state with the date.
+    await page.getByTestId('today-friction-note-open-source').click();
+    await expect(page.getByTestId('goal-priority-friction')).toContainText('لا تقدّم مسجّل منذ');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+    // A read out of step (a duplicate row): no state on ANY goal — not the stopped one, not g2's «no steps».
+    inStep = false;
+    await page.reload();
+    await page.getByRole('navigation').last().getByRole('button', { name: 'أهدافي', exact: true }).click();
+    await expect(page.getByText('أتعلم البرمجة')).toBeVisible();
+    await page.waitForResponse('**/api/bff/life/goals/last-progress').catch(() => undefined);
+    await expect(page.getByTestId('goal-priority-friction')).toHaveCount(0);
+    await expect(page.getByTestId('goal-row-friction-g2')).toHaveCount(0);
   });
 
   test('My goals: the closest goal large, the others one line, the sheet — every control at least 44×44', async ({ context, page }) => {

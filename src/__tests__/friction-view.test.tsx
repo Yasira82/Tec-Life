@@ -26,9 +26,12 @@ const G = (id: string, description: string | null, extra: object = {}) => ({ id,
   target_date: null, target_amount: null, progress: 0, created_at: iso(ago(20)), updated_at: iso(ago(2)), ...extra });
 
 let journey: () => Response; let goals: () => Response;
+// C1-advanced: GET /goals/last-progress. By default it answers in step with whatever /goals answers, every goal with
+// no logged step (null) unless `lastStep` names a day; a test can replace it outright.
+let lastStep: Record<string, string | null>; let lastProgress: (() => Promise<Response>) | null;
 let calls: { url: string; method: string }[];
 beforeEach(() => {
-  calls = [];
+  calls = []; lastStep = {}; lastProgress = null;
   journey = () => ok({ keeping: true, entries: [STUCK] });
   goals = () => ok({ goals: [G('a', null)] });
   vi.stubGlobal('fetch', vi.fn(async (u: RequestInfo | URL, init?: RequestInit) => {
@@ -37,6 +40,11 @@ beforeEach(() => {
     if (url === '/api/auth/me') return { ok: true, status: 200, json: async () => ({ authenticated: true, user: { piUsername: 'sara' } }) } as Response;
     if (url === '/api/bff/life/journey') return journey();
     if (url === '/api/bff/life/goals') return goals();
+    if (url === '/api/bff/life/goals/last-progress') {
+      if (lastProgress) return lastProgress();
+      const list = ((await goals().json()) as { data?: { goals?: { id: string }[] } }).data?.goals ?? [];
+      return ok({ goals: list.map((g) => ({ goal_id: g.id, last_step_at: lastStep[g.id] ?? null })) });
+    }
     if (url === '/api/bff/life/conversations') return ok({ keeping: false, configured: true, conversations: [] });
     if (url === '/api/bff/life/journey/e1/today' && method === 'PUT') return ok({});
     if (url === '/api/bff/life/trajectory') return ok({ projectable: false, goals: [] });

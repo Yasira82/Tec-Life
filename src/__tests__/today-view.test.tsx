@@ -117,6 +117,6 @@ describe('Today', () => {
     view();
     await screen.findByText('Save 10π for a phone');
     const read = new Set(calls.filter((x) => x.method === 'GET').map((x) => x.url));
-    expect([...read].sort()).toEqual(['/api/auth/me', '/api/bff/life/conversations', '/api/bff/life/goals', '/api/bff/life/journey', '/api/bff/life/memory/answers', '/api/bff/life/words/settings']);
+    expect([...read].sort()).toEqual(['/api/auth/me', '/api/bff/life/conversations', '/api/bff/life/goals', '/api/bff/life/goals/last-progress', '/api/bff/life/journey', '/api/bff/life/memory/answers', '/api/bff/life/words/settings']);
   });
 });

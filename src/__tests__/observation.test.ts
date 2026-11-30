@@ -135,7 +135,7 @@ describe('method — a closed list, each with its definition in plain words', ()
   });
   it('the four Friction rules the current data supports, and one fixed Pattern comparison', () => {
     const of = (k: string) => Object.entries(METHODS).filter(([, m]) => m.kind === k).map(([key]) => key).sort();
-    expect(of('friction')).toEqual(['measure_without_followup', 'no_steps', 'not_yet_3_in_a_row', 'steps_none_ticked']);
+    expect(of('friction')).toEqual(['measure_without_followup', 'no_steps', 'not_yet_3_in_a_row', 'progress_stopped', 'steps_none_ticked']);
     expect(of('pattern')).toEqual(['after_conversation']);
   });
   it('after_conversation groups by DATE, whatever the answer; "done" is what is compared (owner, 28 Nov)', () => {
