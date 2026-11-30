@@ -1,6 +1,12 @@
-# C1-advanced · «Progress stopped since…» — design (rev. 3, 30 Nov 2026)
+# C1-advanced · «Progress stopped since…» — design (rev. 3, 30 Nov 2026) — **Design Approved** (owner, 30 Nov)
 
-**Status:** design only, for the owner's review. No code is written until it is approved.
+**Status: Design Approved (owner, 30 Nov 2026), on rev. 3.** The approval covers the design only: it allows the
+frontend PR. Merging and deploying each need their own review.
+
+**Implementation condition set with the approval:** the in-step check (§5) rejects an empty or **duplicated**
+`goal_id` in **both** lists — `GET /goals` as well as `last-progress`. A duplicate in `GET /goals` would vanish if
+the list were turned into a set before it is checked, so duplicates are counted on the raw lists. A test for it is
+part of D5's tests.
 **This file is the one reference for C1-advanced.** Later revisions edit this file; there is no second design document.
 
 Plan: `tec-knowledge-base/audits/LIFE_INTELLIGENCE_IMPLEMENTATION_PLAN_2026-11-28.md` §4 (C1, «needs BE (no MIG):
