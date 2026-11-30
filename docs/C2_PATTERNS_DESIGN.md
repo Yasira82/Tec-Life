@@ -9,6 +9,14 @@ distribution-report PR is separate; every production deploy needs its own word.
   the summary is kept;
 - the two reads of §3.1 run inside **one PostgreSQL transaction at `REPEATABLE READ`**, not as two consecutive
   queries.
+- (rev. 5.1) the two refusal codes reach the screen unchanged through the gateway and the BFF. Checked in the code
+  (`main`): the gateway's proxy (`tec-api-gateway/src/modules/proxy/proxy.service.ts`) does not handle the response
+  itself, and its `onProxyRes` only logs, so the body is passed through; the Life BFF (`forwardLife`) returns the
+  gateway's body and status as they are. The frontend PR tests the BFF with both codes.
+
+**Rev. 5.1 (for the owner's review; the backend does not start before it is settled):** how the screens know
+whether DISCOVERIES is on (§3.2). The approved design had two states, «off» and «journey off», and a switch in Me,
+but no way to read the switch's state, and it treated every 403 as «unknown».
 
 **Revision 2** follows the owner's review of rev. 1, which approved the direction and D1–D5 in principle (D4 with
 the switch's optional nature stated, D5 as a review point only), with one **blocking** change:
@@ -137,7 +145,7 @@ GET /identity/life/patterns/days                any query string → 400 (no par
         summaries: [{ id, kept_day, created_at }], EVERY kept entry in the bounds below, no text
                                                    (kept_day "YYYY-MM-DD" or null; created_at only when kept_day is null)
         answered:  [{ entry_id, day, answer }] }  EVERY step answer of the caller's kept entries in the window
-→ 403 when JOURNEY is not kept or DISCOVERIES is not granted   (the server enforces the permission, P6)
+→ 403 { code: "DISCOVERIES_OFF" } | { code: "JOURNEY_OFF" }   the server enforces the permission (P6); §3.2
 ```
 
 **The window (rev. 5): exactly 60 calendar dates, today included.**
@@ -183,6 +191,49 @@ Example: on 30 Nov 2026, the window is **2 Oct → 30 Nov**: 60 dates.
   records are not audited, as every other own read in Life.
 - **BFF:** `GET /api/bff/life/patterns/days`, GET only, forwards no query string (any query → 400, nothing
   forwarded).
+
+### 3.2 The switch's state, and the two refusals (rev. 5.1)
+
+**What exists today (checked in tec-life-service, `main`):**
+- `GET /consent` returns every category **except** `WORDS_RETURN` and `DISCOVERIES` (`OWN_SCREEN_CATEGORIES`).
+  That was B2's decision (B2 §3.2): both privacy screens, the current design included, draw one switch for every
+  category the server returns. Returning DISCOVERIES there would show a raw switch on the current design, or one
+  under «what TEC AI may read». Reusing it means changing the current design's privacy screen, which stays
+  untouched.
+- No other route returns DISCOVERIES' state. The one precedent is B2's own read, `GET /words/settings` → `granted`.
+
+**So, one small read, as B2 did:**
+
+```
+GET /identity/life/patterns/settings     any query string → 400
+→ 200 { granted: boolean }               the caller's DISCOVERIES consent; no row = false
+```
+
+- It needs only a signed-in caller: neither DISCOVERIES nor JOURNEY. It reads one consent row and nothing else.
+- **Writing stays where it is:** `PUT /consent` with `{ DISCOVERIES: true | false }`, audited as every consent
+  change.
+- BFF: `GET /api/bff/life/patterns/settings`, GET only, no query string forwarded.
+
+**The data read's two refusals carry a stable code**, so a refusal is never confused with an error:
+
+```
+GET /identity/life/patterns/days
+→ 403 { code: "DISCOVERIES_OFF" }        DISCOVERIES is not granted (checked first)
+→ 403 { code: "JOURNEY_OFF" }            JOURNEY is not kept
+```
+
+**How the screen reads them** (replacing rev. 5's «a 403 → unknown»):
+
+| Response | State (§5) |
+|---|---|
+| 403 with exactly `DISCOVERIES_OFF` | **off** |
+| 403 with exactly `JOURNEY_OFF` | **journey off** |
+| any other 403, a 401, a 5xx, a network error, a missing or unknown `code` | **unknown** (shows nothing) |
+| 200 | read as §3.1 (`complete === true` or unknown) |
+
+- A refusal is decided on the server, inside the same transaction as the read, so a switch turned off at that
+  moment is never read as data.
+- The Me switch reads `GET /patterns/settings`; it never calls the days read to learn its own state.
 
 ## 4. Deriving the groups (pure, `src/lib/life/patterns.ts`)
 
@@ -264,9 +315,9 @@ The screen is in exactly one state. Each is decided from the records just read; 
 
 | State | When | What is shown |
 |---|---|---|
-| **off** | `DISCOVERIES` not granted | Nothing in My mirror. The switch in Me explains it (§7) |
+| **off** | `DISCOVERIES` not granted: `GET /patterns/settings` → `granted: false`, or the days read → `DISCOVERIES_OFF` (§3.2) | Nothing in My mirror. The switch in Me explains it (§7) |
 | **journey off** | JOURNEY not kept | Nothing (there are no records to read). Me says that Patterns need the journey kept |
-| **unknown** | the read failed (403 included), its shape is wrong, or it is not `complete: true` | **Nothing.** An unread or partly read journey is never «not enough» and never a result: unknown is neither positive nor negative evidence |
+| **unknown** | the read failed (any refusal other than the two coded ones of §3.2), its shape is wrong, or it is not `complete: true` | **Nothing.** An unread or partly read journey is never «not enough» and never a result: unknown is neither positive nor negative evidence |
 | **not enough** | read fine, but the gate (below) is not passed | One quiet line (D3) |
 | **preliminary** | the gate is passed | The comparison, labelled «ملاحظة أولية» (§6) |
 
@@ -411,8 +462,12 @@ each with what is and is not on screen. The unknown state shows nothing, never �
 - any query string → 400;
 - `POST /journey`: a valid `kept_day` stored; none → kept with null; an invalid one → 400, nothing kept.
 
-**Frontend, completeness:** `complete` false, missing, `"true"`, `1` → unknown; a 403 → unknown; only `true` with
-a valid shape is read.
+**Frontend, completeness:** `complete` false, missing, `"true"`, `1` → unknown; only `true` with a valid shape is
+read. **Refusals (rev. 5.1):** `DISCOVERIES_OFF` → off; `JOURNEY_OFF` → journey off; a 403 with no code, another
+code or a malformed body → unknown; 401 and 5xx → unknown.
+
+**Settings read (rev. 5.1):** no row → `granted: false`; granted → `true`; withdrawn → `false`; works with JOURNEY
+off; any query → 400; only the caller's row.
 
 **E2E (redesign suite, Arabic, Pi Browser width):** not enough · preliminary from fixtures · 44×44 · nothing
 sideways.
@@ -424,7 +479,8 @@ is said plainly in the PR; the comparison is verified by fixtures until real day
 
 1. KB record of the numbers and this direction (session 69 §9).
 2. This design → the owner's review → approval.
-3. **Backend PR:** `DISCOVERIES` grantable + the rollback step + the read of §3.1 + `kept_day` (D7): **one
+3. **Backend PR:** `DISCOVERIES` grantable + the rollback step + the read of §3.1 + the settings read and the two
+   coded refusals of §3.2 (rev. 5.1) + `kept_day` (D7): **one
    migration**, a nullable `DATE` column, additive (`ADD COLUMN IF NOT EXISTS`), with no backfill. Nothing is
    inferred for past entries.
 4. **Frontend PR:** `patterns.ts`, the BFF route, the card in My mirror, the switch in Me, copy, tests.
