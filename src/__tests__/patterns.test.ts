@@ -28,8 +28,9 @@ const passing = () => {
 };
 
 describe('§3.1 — the contract, exactly; anything else is unknown', () => {
-  it('a valid answer is read', () => {
-    expect(parsePatternDays(resp([known('2026-11-01'), unknown('2026-10-15T09:30:00.000Z')], [ans('2026-11-02')]))).not.toBeNull();
+  it('a valid answer is read: a 60-date window, UTC instants with Z (with or without milliseconds), exact keys', () => {
+    expect(parsePatternDays(resp([known('2026-11-01'), unknown('2026-10-15T09:30:00.000Z'), unknown('2026-10-16T09:30:00Z', 'u2')], [ans('2026-11-02')]))).not.toBeNull();
+    expect(parsePatternDays({ ...resp([], []), window_start: '2026-10-02', window_end: '2026-11-30' })).not.toBeNull();
   });
 
   it.each([
@@ -38,6 +39,19 @@ describe('§3.1 — the contract, exactly; anything else is unknown', () => {
     ['complete 1', { ...resp([], []), complete: 1 }],
     ['complete missing', { window_start: WIN.window_start, window_end: WIN.window_end, summaries: [], answered: [] }],
     ['window reversed', { ...resp([], []), window_start: '2026-11-30', window_end: '2026-10-02' }],
+    // Owner review of #152: the window is exactly 60 dates; instants are UTC with Z; no field the contract does not name.
+    ['a window of 59 dates', { ...resp([], []), window_start: '2026-10-03' }],
+    ['a window of 61 dates', { ...resp([], []), window_start: '2026-10-01' }],
+    ['an instant with an offset that crosses UTC midnight (+03:00)', resp([unknown('2026-11-10T01:30:00.000+03:00')], [])],
+    ['an instant with an offset on the same UTC day (+03:00) — refused for its form, not its day', resp([unknown('2026-11-10T12:00:00.000+03:00')], [])],
+    ['an instant with no zone at all', resp([unknown('2026-11-10T12:00:00.000')], [])],
+    ['an instant that is not a real time (25:00Z)', resp([unknown('2026-11-10T25:00:00.000Z')], [])],
+    ['a date-only instant', resp([unknown('2026-11-10')], [])],
+    ['an extra field at the root', { ...resp([], []), total: 3 }],
+    ['an extra field in a summary (text)', resp([{ ...known('2026-11-01'), problem: 'secret' } as never], [])],
+    ['an extra field in an answer', resp([], [{ ...ans('2026-11-02'), step: 'walk' } as never])],
+    ['a summary missing a field', resp([{ id: 'x', kept_day: '2026-11-01' } as never], [])],
+    ['an answer that is a list', resp([], [['e', '2026-11-02', 'DONE'] as never])],
     ['a window day that is not a date', { ...resp([], []), window_end: '2026-13-01' }],
     ['summaries not a list', { ...resp([], []), summaries: null }],
     ['a summary with both a day and an instant', resp([{ id: 'x', kept_day: '2026-11-01', created_at: '2026-11-01T10:00:00.000Z' }], [])],
