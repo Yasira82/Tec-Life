@@ -26,13 +26,22 @@ interface Report {
 const D5_PEOPLE = 5;
 
 const isN = (v: unknown): v is N => v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 0);
-/** The report's shape exactly — anything else is not shown (a wrong number is worse than none). */
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+/** Exactly these keys — no more, no fewer (owner review of #153: a field the contract does not name is refused). */
+const hasExactly = (o: object, keys: readonly string[]) => {
+  const own = Object.keys(o);
+  return own.length === keys.length && keys.every((k) => Object.prototype.hasOwnProperty.call(o, k));
+};
+const ROOT_KEYS = ['window_days', 'people', 'by_days', 'at_least_10'] as const;
+/** The report's shape exactly — anything else is not shown (a wrong number is worse than none). Every key, at the
+ *  root and in `by_days`, is the contract's and only the contract's: an extra field (an id, a name) refuses the
+ *  whole report, so nothing the contract does not name can ever reach this screen. */
 export function parseStepDays(raw: unknown): Report | null {
-  const d = raw as Partial<Report> | null;
-  if (!d || typeof d !== 'object' || d.window_days !== 30 || !isN(d.people) || !isN(d.at_least_10)) return null;
-  const b = d.by_days as Record<string, unknown> | undefined;
-  if (!b || typeof b !== 'object' || !BANDS.every((k) => isN(b[k]))) return null;
-  return d as Report;
+  if (!isObject(raw) || !hasExactly(raw, ROOT_KEYS)) return null;
+  if (raw.window_days !== 30 || !isN(raw.people) || !isN(raw.at_least_10)) return null;
+  const b = raw.by_days;
+  if (!isObject(b) || !hasExactly(b, BANDS) || !BANDS.every((k) => isN(b[k]))) return null;
+  return raw as unknown as Report;
 }
 
 type View = { kind: 'none' } | { kind: 'busy' } | { kind: 'report'; report: Report };

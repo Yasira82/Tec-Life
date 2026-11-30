@@ -73,6 +73,8 @@ describe('the step-days reading', () => {
     ['a count that is not a count', 200, report({ people: '12' })],
     ['a negative count', 200, report({ at_least_10: -1 })],
     ['a band missing', 200, report({ by_days: { '1-4': 7, '5-9': null, '10-19': null } })],
+    ['an extra field at the root', 200, { ...report(), personal_data: 'unexpected' }],
+    ['an extra field inside by_days', 200, report({ by_days: { '1-4': 7, '5-9': null, '10-19': null, '20-31': null, user_ids: ['u1'] } })],
     ['no data', 200, undefined],
   ])('%s → nothing is shown', async (_n, status, data) => {
     stub(status, data);
@@ -105,6 +107,30 @@ describe('parseStepDays', () => {
     expect(parseStepDays(report({ people: null, at_least_10: 0 }))).not.toBeNull();
   });
   it('refuses a fractional count', () => expect(parseStepDays(report({ people: 1.5 }))).toBeNull());
+  it('refuses anything that is not an object', () => {
+    for (const v of [null, undefined, 30, 'x', [report()]]) expect(parseStepDays(v)).toBeNull();
+    expect(parseStepDays(report({ by_days: [7, null, null, null] }))).toBeNull();
+  });
+
+  // Owner review of #153: the contract's keys exactly — at the root and in by_days.
+  it('refuses an extra key at the root', () => {
+    expect(parseStepDays({ ...report(), personal_data: 'unexpected' })).toBeNull();
+    expect(parseStepDays({ ...report(), user_ids: [] })).toBeNull();
+  });
+  it('refuses a missing key at the root', () => {
+    for (const k of ['window_days', 'people', 'by_days', 'at_least_10']) {
+      const r: Record<string, unknown> = report(); delete r[k];
+      expect(parseStepDays(r), k).toBeNull();
+    }
+  });
+  it('refuses an extra key inside by_days', () => {
+    expect(parseStepDays(report({ by_days: { '1-4': 7, '5-9': null, '10-19': null, '20-31': null, user_ids: ['u1'] } }))).toBeNull();
+    expect(parseStepDays(report({ by_days: { '1-4': 7, '5-9': null, '10-19': null, '20-31': null, '32+': 1 } }))).toBeNull();
+  });
+  it('refuses a missing key inside by_days, even when another stands in for it', () => {
+    expect(parseStepDays(report({ by_days: { '1-4': 7, '5-9': null, '10-19': null } }))).toBeNull();
+    expect(parseStepDays(report({ by_days: { '1-4': 7, '5-9': null, '10-19': null, '20-30': null } }))).toBeNull();
+  });
 });
 
 describe('the words', () => {
