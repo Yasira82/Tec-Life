@@ -5,9 +5,10 @@ preparing the backend PR for review. Merging and deploying each need their own a
 
 **Implementation conditions set with the approval** (checked in the backend PR's review):
 - **The words key is derived one fixed way, in its own namespace:** `hashtextextended('life:words:' || user_id, 0)`,
-  built by one function next to the person key's, never by hand. Tests prove, on real Postgres, that two
-  different people never get the same words key, and that a person's words key differs from their own person
-  key and from the report key.
+  built by one function next to the person key's, never by hand. Tests check, on real Postgres, a
+  sample of people for distinct words keys and that a person's words key differs from their own person key
+  and from the report key. The key is a 64-bit hash, so a collision is improbable, not impossible — the tests
+  are evidence, not a proof (owner review of #552).
 - **Every write path named in §3.9 takes the words key**, not only the ones the race tests exercise:
   - a test calls each write method and checks that the words-key statement ran in its transaction, right
     after the person key;
