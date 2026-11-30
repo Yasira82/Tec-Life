@@ -32,6 +32,7 @@ import { Skills, SKILL_LEVEL_KEYS } from '../../components/Skills';
 import { LifePro } from '../../components/LifePro';
 import { SessionReading } from '../../components/SessionReading';
 import { OutcomesReading } from '../../components/OutcomesReading';
+import { StepDaysReading } from '../../components/StepDaysReading';
 import { InviteCard } from '@/components/referral/InviteCard';
 import { FeedbackCard } from '@/components/feedback/FeedbackCard';
 import { SocialLinks } from '@/components/social/SocialLinks';
@@ -206,7 +207,7 @@ export function MeView({ isPro, daysRemaining, onOpenJourney }: { isPro: boolean
       </section>
 
       {/* Admin-only readings: each renders nothing for anyone else. */}
-      <div data-reused="admin-readings"><SessionReading /><OutcomesReading /></div>
+      <div data-reused="admin-readings"><SessionReading /><OutcomesReading /><StepDaysReading /></div>
 
       {/* Help, links, about, invite — folded, as reference material */}
       <Fold testId="me-more" label={m.more} labelStyle={{ fontSize: 15, fontWeight: 700 }}>
