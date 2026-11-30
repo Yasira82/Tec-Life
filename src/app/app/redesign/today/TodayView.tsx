@@ -26,7 +26,8 @@ import { stepCopy } from '@/lib/life/step-copy';
 import { todayCopy, fill } from '@/lib/life/today-copy';
 import { localDigits } from '@/lib/life/digits';
 import { closestGoal, coachState, partOfDay } from '@/lib/life/today';
-import { todayFriction } from '@/lib/life/friction';
+import { todayFriction, evaluateGoals, type GoalEval } from '@/lib/life/friction';
+import { useLastProgress } from '@/lib-client/life/progress';
 import { frictionCopy } from '@/lib/life/friction-copy';
 import { FrictionNote } from '../FrictionNote';
 import { wordsToday } from '@/lib/life/words-return';
@@ -91,6 +92,8 @@ export function TodayView({ onTalk, onContinue, onGoals, onMenu, onJourney }: {
 
   // One read of the goals for the screen: the closest goal and the friction point use the same list.
   const goals = useGoals();
+  // C1-advanced: the last logged step per goal, read again whenever the goals are (§5 — never an older answer).
+  const lastProgress = useLastProgress(goals.loading || goals.error ? null : goals.goals);
 
   const greet = part ? t.greet[part] : '';
   const name = me.username ? `@${me.username}` : null;
@@ -120,8 +123,12 @@ export function TodayView({ onTalk, onContinue, onGoals, onMenu, onJourney }: {
 
       {/* C1 — at most one friction point (owner): only once the goals AND the journey are read, so a part
           that could not be read never makes the point wrong — it just does not appear. */}
+      {/* C1-advanced §5: until the last-progress read has settled ok, every goal is unevaluated — no goal rule at all,
+          never a lower one. The two journey rules are unaffected (they do not wait for it, and do not blink when it
+          is read again after progress is logged). */}
       {journey.state === 'ok' && !goals.loading && !goals.error && (
-        <FrictionCard goals={goals.goals} journey={journey.value} onTalk={onTalk} onGoals={onGoals} onJourney={onJourney} />
+        <FrictionCard goals={goals.goals} journey={journey.value} evals={evaluateGoals(goals.goals, lastProgress.settled ? lastProgress.data : null)}
+          onTalk={onTalk} onGoals={onGoals} onJourney={onJourney} />
       )}
 
       <GoalCard goals={goals} onGoals={onGoals} />
@@ -309,12 +316,13 @@ function WordsCard({ journey, settings, answers, onSettings, onAnswers, onReread
 }
 
 /** Today's one friction point (C1), by the fixed precedence in src/lib/life/friction.ts — or nothing. */
-function FrictionCard({ goals, journey, onTalk, onGoals, onJourney }: {
-  goals: ReturnType<typeof useGoals>['goals']; journey: Journey; onTalk: () => void; onGoals: () => void; onJourney: () => void;
+function FrictionCard({ goals, journey, evals, onTalk, onGoals, onJourney }: {
+  goals: ReturnType<typeof useGoals>['goals']; journey: Journey; evals: ReadonlyMap<string, GoalEval>;
+  onTalk: () => void; onGoals: () => void; onJourney: () => void;
 }) {
   const { locale } = useTranslation();
   const k = frictionCopy(locale);
-  const f = todayFriction(goals, journey, new Date());
+  const f = todayFriction(goals, journey, new Date(), evals);
   if (!f) return null;
   const action = f.method === 'not_yet_3_in_a_row' ? { label: k.action.withCoach, run: onTalk }
     : f.method === 'measure_without_followup' ? null

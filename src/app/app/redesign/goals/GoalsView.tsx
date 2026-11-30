@@ -35,9 +35,10 @@ import { LifeInsights } from '../../components/LifeInsights';
 import { GoalSheet } from './GoalSheet';
 import { VisionSummary } from './VisionSummary';
 import { localDigits } from '@/lib/life/digits';
-import { goalFriction } from '@/lib/life/friction';
+import { goalFriction, evaluateGoals, type GoalEval } from '@/lib/life/friction';
+import { useLastProgress } from '@/lib-client/life/progress';
 import { frictionCopy } from '@/lib/life/friction-copy';
-import { FrictionNote } from '../FrictionNote';
+import { FrictionNote, frictionBadge } from '../FrictionNote';
 
 const card: CSSProperties = {
   background: C.surface, border: `1px solid ${C.border}`, borderRadius: 18, padding: 16,
@@ -56,6 +57,10 @@ export function GoalsView({ isPro, prefill, onPrefillUsed }: { isPro: boolean; p
   const td = todayCopy(locale);
   const fc = futureCopy(locale);
   const { goals, loading, error, busy, reload, addGoal, addProgress, setStatus, setDescription, updateGoal, removeGoal } = useGoals();
+  // C1-advanced §5: each goal evaluated or not, from the goals and the last-progress read of the same moment. While
+  // that read is in flight or failed, every goal is unevaluated and shows no state — never a lower one.
+  const lastProgress = useLastProgress(loading || error ? null : goals);
+  const evals = evaluateGoals(goals, lastProgress.settled ? lastProgress.data : null);
   const [future, setFuture] = useState<FutureData | null>(null);
   useEffect(() => { void readFuture().then(setFuture); }, []);
   const chosenAreas = future?.areas.map((a) => a.area) ?? [];
@@ -134,11 +139,12 @@ export function GoalsView({ isPro, prefill, onPrefillUsed }: { isPro: boolean; p
           </div>
           <div translate="no" style={{ fontSize: 19, fontWeight: 800, color: C.text, lineHeight: 1.4 }}><bdi>{priority.title}</bdi></div>
           {(() => {
-            const f = goalFriction(priority, new Date());
-            if (!f || (f.method !== 'no_steps' && f.method !== 'steps_none_ticked')) return null;
+            const f = goalFriction(priority, new Date(), evals.get(priority.id));
+            const badge = f ? frictionBadge(f, locale) : null;
+            if (!f || !badge) return null;
             return (
-              <div data-testid="goal-priority-friction" style={{ display: 'flex', flexDirection: 'column', gap: 6, borderTop: `1px solid ${C.border}`, paddingTop: 10 }}>
-                <span style={{ fontSize: 12.5, fontWeight: 700, color: C.subtext }}>{frictionCopy(locale).badge[f.method]}</span>
+              <div data-testid="goal-priority-friction" data-method={f.method} style={{ display: 'flex', flexDirection: 'column', gap: 6, borderTop: `1px solid ${C.border}`, paddingTop: 10 }}>
+                <span style={{ fontSize: 12.5, fontWeight: 700, color: C.subtext }}>{badge}</span>
                 <FrictionNote friction={f} testId="goal-friction-note"
                   action={f.method === 'no_steps' ? frictionCopy(locale).action.firstStep : undefined}
                   onAction={f.method === 'no_steps' ? () => setSheet({ mode: 'edit', goal: priority }) : undefined} />
@@ -203,7 +209,7 @@ export function GoalsView({ isPro, prefill, onPrefillUsed }: { isPro: boolean; p
         )}
         {others.length > 0 ? (
           <div style={{ ...card, padding: '2px 14px', gap: 0 }}>
-            {others.map((x, i) => <Row key={x.id} goal={x} first={i === 0} onOpen={() => setSheet({ mode: 'edit', goal: x })} />)}
+            {others.map((x, i) => <Row key={x.id} goal={x} first={i === 0} ev={evals.get(x.id)} onOpen={() => setSheet({ mode: 'edit', goal: x })} />)}
           </div>
         ) : area !== 'ALL' ? <p style={{ margin: 0, fontSize: 13.5, color: C.subtext }}>{g.noneInArea}</p> : null}
       </div>
@@ -216,7 +222,7 @@ export function GoalsView({ isPro, prefill, onPrefillUsed }: { isPro: boolean; p
           </button>
           {showDone && (
             <div style={{ ...card, padding: '2px 14px', gap: 0 }}>
-              {done.map((x, i) => <Row key={x.id} goal={x} first={i === 0} onOpen={() => setSheet({ mode: 'edit', goal: x })} />)}
+              {done.map((x, i) => <Row key={x.id} goal={x} first={i === 0} ev={evals.get(x.id)} onOpen={() => setSheet({ mode: 'edit', goal: x })} />)}
             </div>
           )}
         </div>
@@ -256,12 +262,12 @@ function Bar({ share }: { share: number | null }) {
 }
 
 /** One goal, one line: its name, its area, how far along, its one state if any — a tap opens it. */
-function Row({ goal, first, onOpen }: { goal: Goal; first: boolean; onOpen: () => void }) {
+function Row({ goal, first, ev, onOpen }: { goal: Goal; first: boolean; ev: GoalEval | undefined; onOpen: () => void }) {
   const { locale } = useTranslation();
   const fc = futureCopy(locale);
   const share = shareOf(goal);
-  const f = goalFriction(goal, new Date());
-  const badge = f && (f.method === 'no_steps' || f.method === 'steps_none_ticked') ? frictionCopy(locale).badge[f.method] : null;
+  const f = goalFriction(goal, new Date(), ev);
+  const badge = f ? frictionBadge(f, locale) : null;
   return (
     <button type="button" onClick={onOpen} data-testid={`goal-row-${goal.id}`} style={{
       display: 'flex', alignItems: 'center', gap: 10, minHeight: 56, width: '100%', padding: '6px 0',

@@ -66,6 +66,8 @@ export const METHODS = {
   steps_none_ticked:        { kind: 'friction', definition: 'An active goal with step lines, none of them ticked.' },
   not_yet_3_in_a_row:       { kind: 'friction', definition: 'The same step answered "not yet" on three consecutive days.' },
   measure_without_followup: { kind: 'friction', definition: 'A "before" value recorded with no "after" value.' },
+  // C1-advanced (docs/C1_ADVANCED_DESIGN.md, rev. 3): read from GET /goals/last-progress, steps only.
+  progress_stopped:         { kind: 'friction', definition: 'An active goal with logged progress, and no step logged for 14 calendar days or more.' },
   // Memory — the person's own words and results, as they recorded them (plan §4 B1).
   goal_started: { kind: 'memory', definition: 'The day a goal was created.' },
   helped:       { kind: 'memory', definition: 'What the person said helped, from a kept summary.' },

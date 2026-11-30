@@ -4,7 +4,7 @@
  * a C0 Observation; the words describe, never judge.
  */
 import { describe, it, expect } from 'vitest';
-import { goalFriction, stepFriction, measureFriction, todayFriction, FRICTION_PRECEDENCE, type FrictionGoal } from '@/lib/life/friction';
+import { goalFriction, stepFriction, measureFriction, todayFriction, FRICTION_PRECEDENCE, type FrictionGoal, type GoalEval } from '@/lib/life/friction';
 import { canShow } from '@/lib/life/observation';
 import { frictionCopy } from '@/lib/life/friction-copy';
 import type { Journey, JourneyEntry, JourneyOutcome } from '@/lib-client/life/journey';
@@ -23,25 +23,28 @@ const stepEntry = (answers: [number, JourneyOutcome][], o: Partial<JourneyEntry>
   days: answers.map(([n, a]) => ({ day: ago(n), answer: a })), ...o,
 });
 const J = (entries: JourneyEntry[], keeping = true): Journey => ({ keeping, entries });
+// C1-advanced: the four original rules read a goal that is EVALUATED with no logged step — exactly their old input.
+const EV: GoalEval = { evaluated: true, lastStepAt: null };
+const all = (goals: FrictionGoal[]) => new Map(goals.map((g) => [g.id, EV]));
 
 describe('the goal rules', () => {
   it('no step lines → no_steps; step lines none ticked → steps_none_ticked with the count; one ticked → nothing', () => {
-    expect(goalFriction(goal('a', 'Just a note'), NOW)?.method).toBe('no_steps');
-    expect(goalFriction(goal('a', null), NOW)?.method).toBe('no_steps');
-    const f = goalFriction(goal('b', 'Intro\n- [ ] one\n- [ ] two'), NOW)!;
+    expect(goalFriction(goal('a', 'Just a note'), NOW, EV)?.method).toBe('no_steps');
+    expect(goalFriction(goal('a', null), NOW, EV)?.method).toBe('no_steps');
+    const f = goalFriction(goal('b', 'Intro\n- [ ] one\n- [ ] two'), NOW, EV)!;
     expect(f.method).toBe('steps_none_ticked');
     expect(f.value.stepCount).toBe(2);
-    expect(goalFriction(goal('c', '- [x] one\n- [ ] two'), NOW)).toBeNull();
+    expect(goalFriction(goal('c', '- [x] one\n- [ ] two'), NOW, EV)).toBeNull();
   });
 
   it('only ACTIVE goals; a goal whose date cannot be read has no state (never a guess)', () => {
-    expect(goalFriction(goal('d', null, { status: 'DONE' }), NOW)).toBeNull();
-    expect(goalFriction(goal('e', null, { status: 'ARCHIVED' }), NOW)).toBeNull();
-    expect(goalFriction(goal('f', null, { updated_at: 'nope' }), NOW)).toBeNull();
+    expect(goalFriction(goal('d', null, { status: 'DONE' }), NOW, EV)).toBeNull();
+    expect(goalFriction(goal('e', null, { status: 'ARCHIVED' }), NOW, EV)).toBeNull();
+    expect(goalFriction(goal('f', null, { updated_at: 'nope' }), NOW, EV)).toBeNull();
   });
 
   it('a C0 Observation: kind friction, the goal as its record, with review_at 7 days after generation', () => {
-    const f = goalFriction(goal('a', null), NOW)!;
+    const f = goalFriction(goal('a', null), NOW, EV)!;
     expect(f.kind).toBe('friction');
     expect(f.source_records).toEqual([{ kind: 'goal', id: 'a', day: ago(2) }]);
     expect(f.review_at).toBe(new Date(NOW.getTime() + 7 * 86_400_000).toISOString());
@@ -110,35 +113,36 @@ describe('Today: one point at most, by the fixed precedence', () => {
   const measured: JourneyEntry = { ...stuck, id: 'm1', step: null, days: [], measure_kind: 'NUMBER', measure_label: 'x', baseline_value: 3, baseline_at: iso(ago(4)), followup_status: null };
 
   it('the order is fixed', () => {
-    expect(FRICTION_PRECEDENCE).toEqual(['not_yet_3_in_a_row', 'measure_without_followup', 'steps_none_ticked', 'no_steps']);
+    expect(FRICTION_PRECEDENCE).toEqual(['not_yet_3_in_a_row', 'measure_without_followup', 'progress_stopped', 'steps_none_ticked', 'no_steps']);
   });
 
   it('step → measure → steps none ticked → no steps', () => {
     const goals = [goal('nosteps', null), goal('unticked', '- [ ] a')];
-    expect(todayFriction(goals, J([stuck, measured]), NOW)?.method).toBe('not_yet_3_in_a_row');
-    expect(todayFriction(goals, J([measured]), NOW)?.method).toBe('measure_without_followup');
-    expect(todayFriction(goals, J([]), NOW)?.method).toBe('steps_none_ticked');
-    expect(todayFriction([goal('nosteps', null)], J([]), NOW)?.method).toBe('no_steps');
+    expect(todayFriction(goals, J([stuck, measured]), NOW, all(goals))?.method).toBe('not_yet_3_in_a_row');
+    expect(todayFriction(goals, J([measured]), NOW, all(goals))?.method).toBe('measure_without_followup');
+    expect(todayFriction(goals, J([]), NOW, all(goals))?.method).toBe('steps_none_ticked');
+    expect(todayFriction([goal('nosteps', null)], J([]), NOW, all([goal('nosteps', null)]))?.method).toBe('no_steps');
   });
 
   it('between goals, the oldest first', () => {
-    const f = todayFriction([goal('young', null, { created_at: iso(ago(1)) }), goal('old', null, { created_at: iso(ago(50)) })], null, NOW)!;
+    const gs = [goal('young', null, { created_at: iso(ago(1)) }), goal('old', null, { created_at: iso(ago(50)) })];
+    const f = todayFriction(gs, null, NOW, all(gs))!;
     expect(f.value.goalId).toBe('old');
   });
 
   it('no data → no point; JOURNEY off still allows the goal rules (they read goals only)', () => {
-    expect(todayFriction([], null, NOW)).toBeNull();
-    expect(todayFriction([goal('a', '- [x] done')], J([stuck], false), NOW)).toBeNull();
-    expect(todayFriction([goal('a', null)], J([stuck], false), NOW)?.method).toBe('no_steps');
+    expect(todayFriction([], null, NOW, all([]))).toBeNull();
+    expect(todayFriction([goal('a', '- [x] done')], J([stuck], false), NOW, all([goal('a', '- [x] done')]))).toBeNull();
+    expect(todayFriction([goal('a', null)], J([stuck], false), NOW, all([goal('a', null)]))?.method).toBe('no_steps');
   });
 });
 
 describe('the record itself, for «How do we know this?» (owner review of #144)', () => {
   it('a goal rule carries the step lines as written; its day is the goal’s last change (updated_at)', () => {
-    const f = goalFriction(goal('b', 'Intro\n- [ ] Call the bank\n- [ ] Open  a note'), NOW)!;
+    const f = goalFriction(goal('b', 'Intro\n- [ ] Call the bank\n- [ ] Open  a note'), NOW, EV)!;
     expect(f.value.stepLines).toEqual(['Call the bank', 'Open  a note']);
     expect(f.source_records[0]!.day).toBe(ago(2));
-    expect(goalFriction(goal('a', 'just words'), NOW)!.value.stepLines).toEqual([]);
+    expect(goalFriction(goal('a', 'just words'), NOW, EV)!.value.stepLines).toEqual([]);
   });
 
   it('the step rule carries its three answers; the measure rule its value before the step', () => {
@@ -150,7 +154,7 @@ describe('the record itself, for «How do we know this?» (owner review of #144)
   });
 
   it('every point returned passes C0’s canShow', () => {
-    for (const f of [goalFriction(goal('a', null), NOW), stepFriction(J([stepEntry([[2, 'NOT_YET'], [1, 'NOT_YET'], [0, 'NOT_YET']])]), NOW), todayFriction([goal('a', null)], null, NOW)]) {
+    for (const f of [goalFriction(goal('a', null), NOW, EV), stepFriction(J([stepEntry([[2, 'NOT_YET'], [1, 'NOT_YET'], [0, 'NOT_YET']])]), NOW), todayFriction([goal('a', null)], null, NOW, all([goal('a', null)]))]) {
       expect(f).not.toBeNull();
       expect(canShow(f!, NOW)).toBe(true);
     }
@@ -161,21 +165,21 @@ describe('review_at: per computation, the recomputation is the review (owner dec
   const later = new Date(NOW.getTime() + 3 * 86_400_000);
   it('a recomputation is a new observation: its own generated_at, and review_at = generated_at + 7 days', () => {
     const g = goal('a', null);
-    const first = goalFriction(g, NOW)!;
-    const again = goalFriction(g, later)!;
+    const first = goalFriction(g, NOW, EV)!;
+    const again = goalFriction(g, later, EV)!;
     expect(first.generated_at).toBe(NOW.toISOString());
     expect(again.generated_at).toBe(later.toISOString());
     expect(Date.parse(again.review_at!) - Date.parse(again.generated_at)).toBe(7 * 86_400_000);
   });
 
   it('it reads the current records: a change removes the point at once, with no wait for review_at', () => {
-    expect(goalFriction(goal('a', null), NOW)).not.toBeNull();
-    expect(goalFriction(goal('a', '- [ ] one\n- [x] two'), NOW)).toBeNull();
+    expect(goalFriction(goal('a', null), NOW, EV)).not.toBeNull();
+    expect(goalFriction(goal('a', '- [ ] one\n- [x] two'), NOW, EV)).toBeNull();
     expect(stepFriction(J([stepEntry([[2, 'NOT_YET'], [1, 'NOT_YET'], [0, 'DONE']])]), NOW)).toBeNull();
   });
 
   it('a point HELD past its own review_at is not shown (canShow)', () => {
-    const held = goalFriction(goal('a', null), NOW)!;
+    const held = goalFriction(goal('a', null), NOW, EV)!;
     expect(canShow(held, new Date(NOW.getTime() + 7 * 86_400_000))).toBe(false);
     expect(canShow(held, new Date(NOW.getTime() + 6 * 86_400_000))).toBe(true);
   });
@@ -202,7 +206,7 @@ describe('data that cannot be read never throws (owner review of #144)', () => {
   ])('%s → no throw, and no point from the unreadable row', (_n, days) => {
     expect(() => stepFriction(withDays(days), NOW)).not.toThrow();
     expect(stepFriction(withDays(days), NOW)).toBeNull();
-    expect(() => todayFriction([], withDays(days), NOW)).not.toThrow();
+    expect(() => todayFriction([], withDays(days), NOW, all([]))).not.toThrow();
   });
 
   it('an unreadable row among readable ones is skipped: three valid consecutive «not yet» still count', () => {
