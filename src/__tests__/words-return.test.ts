@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isStuck, pool, wordsToday, resettableCount, hash32, type DayOf } from '@/lib/life/words-return';
+import { isStuck, pool, wordsToday, resettableCount, hash32, pickIndex, type DayOf } from '@/lib/life/words-return';
 import type { JourneyEntry } from '@/lib-client/life/journey';
 import type { WordsSettings, MemoryAnswers, MemoryKind } from '@/lib-client/life/words';
 
@@ -107,8 +107,17 @@ describe('the day\'s pick (D2) — one a day, never a substitute', () => {
     const k = base()!.kind;
     expect(base({ settings: settings(ALL, [{ entry_id: 'other', kind: k, local_day: N, created_at: 'x' }]) })!.kind).toBe(k);
   });
-  it('the hash is fixed (the same input, the same number)', () => {
-    expect(hash32('2026-11-30|e1')).toBe(hash32('2026-11-30|e1'));
+  // Fixed known answers (owner review of #148: «a fixed expected value, not the function against itself»).
+  it('hash32 is FNV-1a 32-bit: the published test vectors', () => {
+    expect(hash32('')).toBe(0x811c9dc5);
+    expect(hash32('a')).toBe(0xe40c292c);
+  });
+  it('the pick is exactly §4.2\'s hash(localDay + entry.id) mod pool.length — plain concatenation, no separator', () => {
+    expect(hash32('2026-11-30e1')).toBe(2001990358);
+    expect(pickIndex('2026-11-30', 'e1', 6)).toBe(4);
+    expect(pickIndex('2026-11-30', 'e1', 6)).toBe(hash32('2026-11-30' + 'e1') % 6);
+    // With all six chosen (canonical order HELPED, TRIED, TRIGGERS, REASON, PRACTICE, WORDS) → index 4.
+    expect(base()!.kind).toBe('PRACTICE');
   });
 });
 

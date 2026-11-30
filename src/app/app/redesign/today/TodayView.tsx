@@ -260,22 +260,25 @@ function WordsCard({ journey, settings, answers, onSettings, onAnswers, onReread
   if (!pick || !settings || !answers) return null;
 
   const created = localDigits(locale, new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long' }).format(new Date(pick.createdAt)));
-  const act = async (write: () => Promise<boolean>, apply: () => void) => {
+  // The event's day is the phone's day AT THE TAP (§3.7, §4.2) — read inside the handler, never the day the card
+  // was drawn: a screen left open across midnight sends the new day (owner review of #148).
+  const act = async (write: (day: string) => Promise<boolean>, apply: (day: string) => void) => {
     if (busy) return;
+    const day = localDayKey();
     setBusy(true); setSaved('idle');
-    const ok = await write();
+    const ok = await write(day);
     setBusy(false);
     // Nothing on screen changes until the server has kept it; then the server's state is read again.
     if (!ok) { setSaved('failed'); return; }
-    apply(); setSaved('noted'); onReread();
+    apply(day); setSaved('noted'); onReread();
   };
-  const answer = (a: MemoryAnswerValue) => act(() => answerSentence(pick.entryId, pick.kind, a, today), () => onAnswers({
+  const answer = (a: MemoryAnswerValue) => act((day) => answerSentence(pick.entryId, pick.kind, a, day), (day) => onAnswers({
     ...answers,
     answers: [...answers.answers.filter((x) => !(x.entry_id === pick.entryId && x.kind === pick.kind)),
-      { entry_id: pick.entryId, kind: pick.kind, answer: a, local_day: today, updated_at: new Date().toISOString() }],
+      { entry_id: pick.entryId, kind: pick.kind, answer: a, local_day: day, updated_at: new Date().toISOString() }],
   }));
-  const hide = () => act(() => hideSentence(pick.entryId, pick.kind, today), () => onSettings({
-    ...settings, hidden: [...settings.hidden, { entry_id: pick.entryId, kind: pick.kind, local_day: today, created_at: new Date().toISOString() }],
+  const hide = () => act((day) => hideSentence(pick.entryId, pick.kind, day), (day) => onSettings({
+    ...settings, hidden: [...settings.hidden, { entry_id: pick.entryId, kind: pick.kind, local_day: day, created_at: new Date().toISOString() }],
   }));
 
   return (

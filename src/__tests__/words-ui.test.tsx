@@ -86,6 +86,20 @@ describe('Today — one sentence under a stuck step', () => {
     expect(screen.queryByTestId('today-words')).toBeNull();
   });
 
+  it('the day sent is the day AT THE TAP: a screen left open across midnight sends the new day (owner review of #148)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(2026, 10, 30, 23, 59, 30));                         // 23:59:30 on 30 Nov, the phone's clock
+      journey = () => ok({ keeping: true, entries: [{ ...ENTRY, days: [{ day: '2026-11-30', answer: 'NOT_YET' }] }] });
+      today();
+      await screen.findByTestId('today-words-text');
+      vi.setSystemTime(new Date(2026, 11, 1, 0, 0, 30));                            // the person taps after midnight
+      fireEvent.click(screen.getByTestId('today-words-hide'));
+      await waitFor(() => expect(writes().find((c) => c.url === '/api/bff/life/words/hidden')).toBeTruthy());
+      expect(writes().find((c) => c.url === '/api/bff/life/words/hidden')!.body).toMatchObject({ local_day: '2026-12-01' });
+    } finally { vi.useRealTimers(); }
+  });
+
   it('«no longer useful» → PUT with the day; the card goes', async () => {
     today();
     await screen.findByTestId('today-words-text');

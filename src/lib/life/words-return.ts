@@ -6,7 +6,7 @@
 //   The pool (D2)  the chosen kinds, in the fixed canonical order, whose field in THIS entry is non-empty,
 //                  minus those hidden or answered «no longer useful» BEFORE today. A mark or answer made
 //                  TODAY keeps its kind in the pool — so the pick stays on it and nothing replaces it today.
-//   The pick       pool[ hash(today + entry.id) mod pool.length ]; shown only if not hidden and not «no longer
+//   The pick       pool[ hash32(today + entry.id) mod pool.length ] (FNV-1a, plain concatenation); shown only if not hidden and not «no longer
 //                  useful» (at any date). One per day, the same all day, nothing recorded.
 //   An event's day the `local_day` the phone sent at the tap (D6). Only a row from before B2 (no local_day)
 //                  falls back to its timestamp in the phone's CURRENT zone.
@@ -33,6 +33,9 @@ export function hash32(s: string): number {
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
   return h >>> 0;
 }
+
+/** The pick's index, exactly as §4.2 writes it: hash(localDay + entry.id) mod pool.length — plain concatenation. */
+export const pickIndex = (today: string, entryId: string, poolLength: number): number => hash32(today + entryId) % poolLength;
 
 export interface WordsPick { entryId: string; kind: MemoryKind; text: string; createdAt: string }
 
@@ -76,7 +79,7 @@ export function wordsToday(args: {
   if (!isStuck(entry.days, today)) return null;
   const p = pool(entry, settings, answers, today, dayOf);
   if (p.length === 0) return null;
-  const kind = p[hash32(`${today}|${entry.id}`) % p.length]!;
+  const kind = p[pickIndex(today, entry.id, p.length)]!;
   const m = marksFor(entry.id, settings, answers, dayOf);
   if (m.hiddenDay.has(kind) || m.noLongerDay.has(kind)) return null;     // hidden today → nothing, no substitute
   // Verbatim: the field exactly as stored — no trim, no rewording.
