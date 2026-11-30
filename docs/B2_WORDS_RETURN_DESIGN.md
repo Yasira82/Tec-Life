@@ -1,6 +1,21 @@
-# B2 · «Your words return» — design (rev. 5, 30 Nov 2026)
+# B2 · «Your words return» — design (rev. 5, 30 Nov 2026) — **Design Approved** (owner, 30 Nov)
 
-**Status:** design only, for the owner's review. No code is written until it is approved.
+**Status: Design Approved (owner, 30 Nov 2026), on rev. 5.** The approval covers the design only: it allows
+preparing the backend PR for review. Merging and deploying each need their own approval.
+
+**Implementation conditions set with the approval** (checked in the backend PR's review):
+- **The words key is derived one fixed way, in its own namespace:** `hashtextextended('life:words:' || user_id, 0)`,
+  built by one function next to the person key's, never by hand. Tests prove, on real Postgres, that two
+  different people never get the same words key, and that a person's words key differs from their own person
+  key and from the report key.
+- **Every write path named in §3.9 takes the words key**, not only the ones the race tests exercise:
+  - a test calls each write method and checks that the words-key statement ran in its transaction, right
+    after the person key;
+  - a source scan fails if a method that writes `life_words_hidden`, `life_memory_answers` or
+    `life_words_settings` is not one of the listed paths. The deletion paths take the person key exclusive
+    instead.
+- **Before the backend deploy, the client check is run again:** no caller of these routes outside
+  tec-life-service's own controller.
 **This file is the one reference for B2.** Later revisions edit this file; there is no second design document.
 
 Plan: `tec-knowledge-base/audits/LIFE_INTELLIGENCE_IMPLEMENTATION_PLAN_2026-11-28.md` §4 (B2) and §1
