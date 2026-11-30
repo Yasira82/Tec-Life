@@ -1,4 +1,4 @@
-# B2 · «Your words return» — design (rev. 3, 29 Nov 2026)
+# B2 · «Your words return» — design (rev. 4, 30 Nov 2026)
 
 **Status:** design only, for the owner's review. No code is written until it is approved.
 **This file is the one reference for B2.** Later revisions edit this file; there is no second design document.
@@ -21,6 +21,16 @@ The changes are in §3 (items 5–6), §4.2, §4.4, §5 and §6.
 - tests at the local midnight and for a reset racing a change of kinds (§6).
 
 The owner's approval of the endpoint's design is **not** an approval to build, merge or deploy it.
+
+**Revision 4** follows the owner's review of rev. 3 and two decisions by the owner (30 Nov):
+- **The day of a hide or a «no longer useful» is the person's local day WHEN IT HAPPENED** — recorded at that
+  moment, never re-derived later from a timestamp in the phone's current zone. A trip or a change of the
+  phone's zone never moves an old event to another day. **This needs a migration** (§3.7), so B2 is no
+  longer «no migration».
+- **«No longer useful» cannot be undone for one sentence.** The only way back is «show them all again»
+  (§4.4), one of the allowed actions. The backend refuses every other path (§3.8).
+
+The changes are in §3 (items 7–8), §4.2, §5, §6 and §7.
 
 ## 1. What B2 is
 
@@ -51,7 +61,7 @@ Owner's rules (plan §1), which this design keeps word for word:
 The sentence itself lives only in the journey entry, in one of six fields: `helped`, `tried`, `triggers`,
 `reason`, `practice`, `words`. B2 stores **no copy** of it anywhere, on the server or on the device.
 
-## 3. Backend change (tec-life-service, one small PR, no migration)
+## 3. Backend change (tec-life-service, one PR, one additive migration — rev. 4)
 
 1. **Make `WORDS_RETURN` grantable:** remove it from `NOT_YET_GRANTABLE`. `DISCOVERIES` stays there (C2).
 2. **Keep it out of `GET /consent`.** Found while reading the code for this design: **both** privacy screens
@@ -77,7 +87,9 @@ The sentence itself lives only in the journey entry, in one of six fields: `help
    - `GET /consent` never lists it;
    - the context door never serves it;
    - the existing real-Postgres withdrawal test now starts from a real grant.
-5. **Rev. 2 — the mark's date in the read (D2).** `GET /words/settings` returns each hidden mark with its
+5. **Rev. 2 — the mark's date in the read (D2)** — *superseded in rev. 4 by item 7: the read returns each
+   mark's and answer's `local_day`; `created_at` stays in the payload only as the fallback for rows that
+   have no `local_day` (item 7).* `GET /words/settings` returns each hidden mark with its
    `created_at`. The column already exists, so this is a read change only. The «still useful?» answers
    already carry `updated_at`.
 6. **Rev. 2 — `POST /words/reset` (D4), a new endpoint, part of this approval.** It takes **no body**: which
@@ -108,6 +120,42 @@ The sentence itself lives only in the journey entry, in one of six fields: `help
 
    **Why an endpoint and not a loop of the existing `DELETE` calls:** a loop that fails halfway leaves half the
    sentences reset, and the screen cannot say which half.
+7. **Rev. 4 — the local day of the event, recorded when it happens (owner, 30 Nov).**
+   - **Migration** `<timestamp>_life_b2_local_day`, additive only, in one `BEGIN … COMMIT` like batch 1's:
+     a nullable `local_day DATE` on `life_words_hidden` and on `life_memory_answers`. No index, no default,
+     no backfill, no change to an existing column.
+   - **What is stored is the day, not the zone.** The phone sends `local_day` (`YYYY-MM-DD`, its
+     `localDayKey()` at the moment of the tap) with `PUT /words/hidden` and with `PUT …/memory-answer`. A
+     day says exactly what the rule needs; a time zone would say more about where the person is than Life
+     needs to know, so it is not kept.
+   - **Validated like the step answers:** the same `parseStepDay` (within one day of the server's UTC date,
+     else 400). Required on both writes from B2's build on; a missing or malformed day → 400, nothing
+     written.
+   - **Written with the event, in the same statement:** a new mark → its day; an answer created or
+     **changed** → the day of that change (the answer and its day move together).
+   - **Read:** `GET /words/settings` returns `{ entry_id, kind, local_day }` per mark, and
+     `GET /memory/answers` adds `local_day` to each answer.
+   - **Older rows (policy for events before B2).** A row written before B2 has `local_day` NULL. For those
+     only, the phone falls back to its current zone on `created_at` / `updated_at` (rev. 3's rule). How many
+     exist: zero hidden marks can exist (hiding needs `WORDS_RETURN`, which batch 1 refuses), and answers
+     have no screen yet. The read-only pre-deploy query (§7) counts both; a non-zero count is reported
+     before the deploy, never silently accepted.
+   - **Rollback:** the batch-1 build ignores the new columns (Prisma reads only the columns it knows); they
+     stay, harmless. The batch-1 rollback script is unchanged.
+8. **Rev. 4 — «no longer useful» is undone only by the reset (owner, 30 Nov).** In the backend, so that no
+   screen or direct call can break D2's stability:
+   - `PUT …/memory-answer` that would change a `NO_LONGER_USEFUL` answer to `STILL_USEFUL` → **409**
+     («use "show them all again"»), nothing written;
+   - `DELETE …/memory-answer/:kind` on a `NO_LONGER_USEFUL` answer → **409**, same reason. Deleting a
+     `STILL_USEFUL` answer stays allowed;
+   - `POST /words/reset` (item 6) is the one path that removes a `NO_LONGER_USEFUL` answer, besides the
+     deletions that remove everything (entry deleted, JOURNEY withdrawn, purge, erasure);
+   - `STILL_USEFUL` → `NO_LONGER_USEFUL` stays allowed (that is the answer on Today);
+   - these checks run **inside** the answer's `personWrite`, on the row as it is after the lock, never on
+     what the screen last saw.
+
+   This narrows two batch-1 routes. No screen calls them today (the answers have no screen yet), so no
+   behaviour anyone has seen changes.
 
 ## 4. Frontend (Tec-Life, redesign only — the owner's account until the transition review)
 
@@ -127,10 +175,12 @@ A section of its own in Me, **not** inside «What TEC AI may read». It holds:
 **The day.** Every day here is the person's **local calendar day** (`localDayKey`, the phone's date, the same
 key the step answers are stored under), never UTC.
 
-**A timestamp becomes a local day on the phone, never on the server.** The server returns `created_at` and
-`updated_at` as UTC instants (ISO strings). The screen converts each one with the **device's own time zone**:
-`localDayKey(new Date(iso))`, which reads the phone's calendar. The server never sends a day, never assumes
-a zone, and the pure function takes «today» and the converter as inputs so the tests can fix both.
+**The day of an event is the day it happened (rev. 4, owner).** A hide and a «no longer useful» carry the
+`local_day` the phone sent **when the person tapped** (§3.7). The pool compares that stored day with today's
+`localDayKey()` — a plain string comparison of two calendar days. Nothing re-derives an event's day from a
+timestamp in the phone's current zone, so changing the phone's zone or travelling later never moves an old
+event to another day. Only a row written before B2 (no `local_day`) falls back to the phone's current zone on
+its timestamp (§3.7). «Today» itself is always the phone's current day.
 
 **Stuck (D1).** The step being followed (`followedStep`, the one Today shows) is stuck when its **latest**
 answer is «not yet» and that answer's day is **today or yesterday**. A «done» or «partly» given after it means
@@ -147,8 +197,9 @@ shown is kept anywhere. The pick is computed from records whose dates make it st
   **and** that were not hidden or answered «no longer useful» **before today**.
   - A mark or answer made **today** keeps its kind in the pool. That is what stops a substitute from
     appearing: the pick stays on the hidden sentence, and so nothing is shown.
-  - A mark's date comes from `created_at` (§3.5); an answer's date from `updated_at`, both converted to the
-    local day.
+  - A mark's day is its stored `local_day`; an answer's day is the `local_day` stored with its latest change
+    (§3.7). Because a «no longer useful» can never become «still useful» again except by the reset (§3.8), a
+    «no longer useful» answer's day is always the day it became «no longer useful».
 - **The pick** = `pool[ hash(localDay + entry.id) mod pool.length ]`.
 - **Shown** only if the pick is not hidden and not answered «no longer useful» (at any date).
 
@@ -159,6 +210,8 @@ shown is kept anywhere. The pick is computed from records whose dates make it st
 | The person answers the step again («not yet» / «done») | The pick does not change; only whether it shows (stuck or not) |
 | The summary is deleted, JOURNEY is withdrawn, or WORDS_RETURN is withdrawn | Gone **at once** (the next read returns no entry / no grant); nothing waits for tomorrow |
 | A new kept summary becomes the followed step | A different step, so its own pick. This is not a substitute for the same step |
+| The person changes the phone's time zone, or travels | Old hides and answers keep the day they happened (§3.7); the pool does not change. Only «today» follows the phone, as for the step answers |
+| Any attempt to turn a «no longer useful» back into «still useful», or to delete it, outside the reset | Refused by the backend (§3.8); the pick does not change |
 
 **What can still change the pick on the same day** — only explicit actions in Me or on the person's own
 words, never anything on Today:
@@ -197,7 +250,8 @@ The screen never guesses whether a sentence is hidden.
 |---|---|---|
 | **D1** | When is the step «stuck»? | **Approved (owner, 29 Nov):** the latest answer is «not yet», today or yesterday, by the person's **local** date |
 | **D2** | «At most once a day» | **Approved in direction; rev. 2 adds the rule:** one pick per day from a pool fixed by dates; a sentence hidden or answered «no longer useful» on Today leaves **no substitute that day**; deletion or withdrawal hides it at once (§4.2) |
-| **D3** | «Still useful?» on the returned sentence | **Approved:** two answers; «no longer useful» stops it returning until a reset |
+| **D3** | «Still useful?» on the returned sentence | **Approved:** two answers; «no longer useful» stops it returning until a reset. **Rev. 4 (owner, 30 Nov):** it cannot be undone for one sentence; only the reset undoes it, enforced in the backend (§3.8) |
+| **D6** | The day of an event after a change of time zone | **Owner, 30 Nov:** the local day **when it happened**, stored with the event (§3.7, migration); a later change of the phone's zone never re-classifies it. The day, not the zone, is stored |
 | **D4** | Managing hidden sentences | **Approved; rev. 2 adds the rule:** a count with «show them all again», no list of sentences. It resets the hidden marks and the «no longer useful» answers **of the chosen kinds only**, never the consent or the choices, and says those sentences may appear again (§4.4, §3.6) |
 | **D5** | Kinds checked on first turning on | **Approved:** none. The person chooses; obstacles stay off unless chosen |
 
@@ -233,8 +287,23 @@ UTC (e.g. UTC+3):
   on day N+1 it is **out** of the pool;
 - a sentence hidden at **00:30 local** on day N+1, when UTC is still day N → it is treated as hidden **on
   day N+1** (today): it stays in day N+1's pool, nothing replaces it that day, and it is out on day N+2;
-- the same two cases for a «no longer useful» answer, through `updated_at`;
-- the converter is the device's: the same instant under two different device zones gives two different days.
+- the same two cases for a «no longer useful» answer;
+- (rev. 4: these days are the stored `local_day`, as the phone sent them at the tap.)
+
+**Unit — a change of time zone (D6, rev. 4):**
+- a sentence hidden at 23:58 local on day N in UTC+3 (`local_day` = N) → the phone moves to UTC−5, where
+  the current instant is still day N−1 or already N: the mark's day stays **N**; it is in day N's pool and
+  out of N+1's;
+- a sentence hidden at 00:30 local on day N+1 in UTC+3 → the phone moves west: its day stays **N+1**;
+- the pick computed before and after the zone change, for the same «today», is the same sentence;
+- a row with no `local_day` (written before B2) uses the phone's current zone on its timestamp — the one case
+  where a zone change can move a day, tested so that it stays limited to such rows.
+
+**Unit — «no longer useful» stays (D3, rev. 4):**
+- the Today card offers no way to turn a «no longer useful» back; after «no longer useful» on Today, the
+  same day shows nothing and no other sentence;
+- over the following days that sentence never returns, until a reset; after the reset it is in the pool again
+  (and may be picked the same day — the reset is an allowed action).
 
 **Unit — reset (D4):**
 - the count covers marks and «no longer useful» answers of the chosen kinds only;
@@ -243,7 +312,16 @@ UTC (e.g. UTC+3):
 
 **Backend:**
 - §3.4;
-- `GET /words/settings` returns each mark's `created_at`;
+- the migration: additive only, the migrations still build exactly the schema (`check-migrations-match-schema`),
+  applied on a copy of the current schema with existing rows (their `local_day` stays NULL), one transaction;
+- `PUT /words/hidden` and `PUT …/memory-answer` store the `local_day` sent; missing, malformed or more than
+  a day from the server's date → 400 and nothing written; a changed answer moves its `local_day` with it;
+- `GET /words/settings` and `GET /memory/answers` return `local_day`;
+- **§3.8 on real Postgres:** `NO_LONGER_USEFUL` → `STILL_USEFUL` → 409 and the row unchanged (answer and day);
+  `DELETE` of a `NO_LONGER_USEFUL` answer → 409 and the row kept; `DELETE` of a `STILL_USEFUL` one → allowed;
+  `STILL_USEFUL` → `NO_LONGER_USEFUL` → allowed, with the new day; the reset still removes `NO_LONGER_USEFUL`;
+  the check sees the row after the lock (a race with a reset: the reset first → the row is gone → the PUT
+  creates a fresh answer; the PUT first → the reset removes the result if it is «no longer useful»);
 - `POST /words/reset` on real Postgres:
   - only the chosen kinds; «still useful» answers, unchosen kinds, consent and choices untouched;
   - one audit row with the counts, in the same transaction;
@@ -279,10 +357,16 @@ UTC (e.g. UTC+3):
    so the merge is also the deploy → checked.
 3. Frontend PR (§4) → owner's merge → Vercel → checked on the phone.
 
-**The backend goes first.** The frontend reads `granted`, the marks' dates and the reset. Before §3 is
-deployed, the switch would get 409 and say it could not be saved.
+**The backend goes first.** The frontend reads `granted`, the stored days and the reset, and sends
+`local_day`. Before §3 is deployed, the switch would get 409 and say it could not be saved.
+
+**Before the backend deploy (rev. 4 — there is a migration again):** a read-only query in tec-life-service's
+console, like batch 1's: the two new columns do not exist yet, the migration is not recorded, no failed
+migration is pending, and the count of existing hidden marks and memory answers (the rows that will keep
+`local_day` NULL — expected 0 and near 0).
 
 **Rollback:**
 - **Frontend:** revert the PR; nothing stored to clean.
-- **Backend:** the previous build (batch 1) reads every row B2 can write; the reset endpoint simply
-  disappears. A rollback **past** batch 1 still needs `scripts/rollback-life-batch-1.sql` first.
+- **Backend:** the previous build (batch 1) reads every row B2 can write and ignores the two new columns,
+  which stay; the reset endpoint disappears, and so does §3.8's refusal (batch 1 allowed undoing «no longer
+  useful»). A rollback **past** batch 1 still needs `scripts/rollback-life-batch-1.sql` first.
