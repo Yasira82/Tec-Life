@@ -57,6 +57,8 @@ const SHAPES: Record<string, unknown> = {
   '/api/bff/life/self': { statement: null },
   '/api/bff/life/preferences': { preferences: {} },
   '/api/bff/life/intent': { signals: [] },
+  '/api/bff/life/words/settings': { granted: false, kinds: [], hidden: [] },
+  '/api/bff/life/memory/answers': { keeping: true, answers: [] },
   '/api/bff/life/cashflow': { period: '2026-11', in: null, in_status: 503, out: { total: '0', lines: [] }, out_status: null, net: null },
 };
 
@@ -361,6 +363,106 @@ test.describe('the redesign switch', () => {
     await expect(page.getByTestId('journey-counts')).toHaveText('٠ ملخصات · ٠ محادثات');
     await expect(page.getByText('شخص يخطط قبل أن ينفق')).toBeHidden();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  });
+
+  test('B2 «كلامك يرجع لك» in Arabic, Pi Browser width: off until turned on, no kind pre-checked; the sentence verbatim under a stuck step; hidden → gone with no substitute; «أرجِعها كلها» brings it back; off → nothing (docs/B2_WORDS_RETURN_DESIGN.md)', async ({ context, page }) => {
+    await signIn(context, page, LISTED, await sign(LISTED), 'ar');
+    const today = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
+    // The server's state, kept by the route handlers exactly as tec-life-service keeps it.
+    const state = { granted: false, kinds: [] as string[], hidden: [] as { entry_id: string; kind: string; local_day: string; created_at: string }[] };
+    const HELPED = '  مشيت بعد الغدا  ', WORDS = 'أقدر أعمل حاجة واحدة';
+    await page.route('**/api/bff/life/journey', (r) => r.fulfill(ok({ keeping: true, entries: [
+      { id: 'e1', problem: 'p', understanding: 'u', step: 'أشرب كوباية مية', step_outcome: null, created_at: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+        days: [{ day: today, answer: 'NOT_YET' }], helped: HELPED, tried: null, triggers: 'القهوة', reason: null, practice: null, words: WORDS },
+    ] })));
+    const bodies: { url: string; body: Record<string, unknown> }[] = [];
+    await page.route('**/api/bff/life/consent', (r) => {
+      if (r.request().method() === 'PUT') {
+        const on = JSON.parse(r.request().postData() ?? '{}').consent?.WORDS_RETURN;
+        if (on === true) state.granted = true;
+        if (on === false) Object.assign(state, { granted: false, kinds: [], hidden: [] });   // withdrawal deletes choices + marks
+      }
+      return r.fulfill(ok({ consent: [] }));
+    });
+    await page.route('**/api/bff/life/words/settings', (r) => {
+      if (r.request().method() === 'PUT') state.kinds = JSON.parse(r.request().postData() ?? '{}').kinds;
+      return r.fulfill(ok(state.granted ? state : { granted: false, kinds: [], hidden: [] }));
+    });
+    await page.route('**/api/bff/life/words/hidden', (r) => {
+      const b = JSON.parse(r.request().postData() ?? '{}'); bodies.push({ url: 'hidden', body: b });
+      state.hidden.push({ ...b, created_at: new Date().toISOString() });
+      return r.fulfill(ok({ hidden: true }));
+    });
+    await page.route('**/api/bff/life/words/reset', (r) => {
+      bodies.push({ url: 'reset', body: JSON.parse(r.request().postData() ?? '{}') });
+      const n = state.hidden.filter((h) => state.kinds.includes(h.kind)).length;
+      state.hidden = state.hidden.filter((h) => !state.kinds.includes(h.kind));
+      return r.fulfill(ok({ hidden: n, no_longer_useful: 0 }));
+    });
+    const nav = () => page.getByRole('navigation').last();
+    await page.goto('/app');
+    await expect(page.getByTestId('today-step')).toBeVisible();
+    await expect(page.getByTestId('today-words')).toHaveCount(0);                  // off: nothing
+
+    // Me: its own section; off until turned on; none of the six pre-checked.
+    await nav().getByRole('button', { name: 'أنا', exact: true }).click();
+    const sec = page.getByTestId('me-words');
+    await expect(sec).toContainText('كلامك يرجع لك');
+    await expect(page.getByTestId('me-privacy')).not.toContainText('كلامك يرجع لك');   // not under «what TEC AI may read»
+    await sec.getByRole('switch').click();
+    await expect(sec.getByTestId('words-kind-HELPED')).toBeVisible();
+    for (const k of ['HELPED', 'TRIED', 'TRIGGERS', 'REASON', 'PRACTICE', 'WORDS']) await expect(sec.getByTestId(`words-kind-${k}`)).not.toBeChecked();
+    await sec.getByTestId('words-kind-HELPED').click();          // the box changes only once the server kept it
+    await expect(sec.getByTestId('words-kind-HELPED')).toBeChecked();
+    await sec.getByTestId('words-kind-WORDS').click();
+    await expect(sec.getByTestId('words-kind-WORDS')).toBeChecked();
+    const smallMe = await sec.locator('button, label').evaluateAll((bs) => bs
+      .map((b) => { const r = b.getBoundingClientRect(); return { n: (b.textContent || '').trim().slice(0, 24), w: r.width, h: r.height }; })
+      .filter((x) => x.w && x.h && x.h < 43.5).map((x) => `${x.n} ${Math.round(x.w)}×${Math.round(x.h)}`));
+    expect(smallMe).toEqual([]);
+
+    // Today: one of the two chosen sentences, verbatim.
+    await nav().getByRole('button', { name: 'اليوم', exact: true }).click();
+    const card = page.getByTestId('today-words');
+    await expect(card).toBeVisible();
+    const text = await page.getByTestId('today-words-text').textContent();
+    expect([HELPED, WORDS]).toContain(text);
+    const smallToday = await card.locator('button').evaluateAll((bs) => bs
+      .map((b) => { const r = b.getBoundingClientRect(); return { n: (b.textContent || '').trim().slice(0, 24), w: r.width, h: r.height }; })
+      .filter((x) => x.w && x.h && x.h < 43.5).map((x) => `${x.n} ${Math.round(x.w)}×${Math.round(x.h)}`));
+    expect(smallToday).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+
+    // Hide it: gone, the day the phone sent is today's, and the OTHER chosen sentence does not take its place.
+    await page.getByTestId('today-words-hide').click();
+    await expect(page.getByTestId('today-words')).toHaveCount(0);
+    expect(bodies.find((b) => b.url === 'hidden')!.body).toMatchObject({ entry_id: 'e1', local_day: today });
+    await page.reload();
+    await expect(page.getByTestId('today-step')).toBeVisible();
+    await page.waitForTimeout(300);
+    await expect(page.getByTestId('today-words')).toHaveCount(0);
+
+    // Me: a count (never the sentence); «أرجِعها كلها» asks first, then the sentence can come back.
+    await nav().getByRole('button', { name: 'أنا', exact: true }).click();
+    const hidden = page.getByTestId('words-hidden');
+    await expect(hidden).toContainText('١');
+    await expect(hidden).not.toContainText(text!.trim());
+    await hidden.getByRole('button', { name: 'أرجِعها كلها' }).click();
+    await page.getByTestId('words-confirm-reset').getByRole('button', { name: 'أرجِعها' }).click();
+    await expect(page.getByTestId('words-hidden')).toHaveCount(0);
+    expect(bodies.find((b) => b.url === 'reset')!.body).toEqual({});                // no kinds from the screen
+    await nav().getByRole('button', { name: 'اليوم', exact: true }).click();
+    await expect(page.getByTestId('today-words-text')).toHaveText(text!);
+
+    // Off: asks once; then nothing on Today.
+    await nav().getByRole('button', { name: 'أنا', exact: true }).click();
+    await page.getByTestId('me-words').getByRole('switch').click();
+    await page.getByTestId('words-confirm-off').getByRole('button', { name: 'أغلقها' }).click();
+    await expect(page.getByTestId('me-words').getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+    await nav().getByRole('button', { name: 'اليوم', exact: true }).click();
+    await expect(page.getByTestId('today-step')).toBeVisible();
+    await page.waitForTimeout(300);
+    await expect(page.getByTestId('today-words')).toHaveCount(0);
   });
 
   test('Arabic: right to left, Arabic tabs', async ({ context, page }) => {

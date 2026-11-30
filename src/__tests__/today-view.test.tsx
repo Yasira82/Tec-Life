@@ -113,10 +113,10 @@ describe('Today', () => {
     expect(yes.getAttribute('aria-pressed')).toBe('false');
   });
 
-  it('reads only the existing routes', async () => {
+  it('reads only the existing routes — plus B2\'s two reads (the words settings and the «still useful?» answers)', async () => {
     view();
     await screen.findByText('Save 10π for a phone');
     const read = new Set(calls.filter((x) => x.method === 'GET').map((x) => x.url));
-    expect([...read].sort()).toEqual(['/api/auth/me', '/api/bff/life/conversations', '/api/bff/life/goals', '/api/bff/life/journey']);
+    expect([...read].sort()).toEqual(['/api/auth/me', '/api/bff/life/conversations', '/api/bff/life/goals', '/api/bff/life/journey', '/api/bff/life/memory/answers', '/api/bff/life/words/settings']);
   });
 });
