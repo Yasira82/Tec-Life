@@ -1,4 +1,4 @@
-# C1-advanced · «Progress stopped since…» — design (rev. 2, 30 Nov 2026)
+# C1-advanced · «Progress stopped since…» — design (rev. 3, 30 Nov 2026)
 
 **Status:** design only, for the owner's review. No code is written until it is approved.
 **This file is the one reference for C1-advanced.** Later revisions edit this file; there is no second design document.
@@ -13,6 +13,12 @@ Friction (Tec-Life #144, `src/lib/life/friction.ts`), using the read backend bat
 - **D5** is made strict, and partial reads are defined: §5.
 - **The π-target check** says where its data comes from: §3, condition 3.
 - **The day count** is defined in calendar days: §3, condition 4.
+
+**Revision 3** follows the owner's review of rev. 2, which approved the approach and asked for two clarifications:
+- **The two lists must match:** §5. The goal ids of `GET /goals` and of `last-progress` are compared, and a
+  mismatch makes the two reads not in step.
+- **The π-target contract:** §3, condition 3. `null` is the only «no target»; zero, a negative number or a
+  non-number is invalid, not «no target».
 
 ## 1. What it is
 
@@ -32,6 +38,8 @@ that they «stopped» or «failed».
 | Tec-Life has no BFF route for it yet | `src/app/api/bff/life/goals/` |
 | The goals the screens already read (`GET /goals`, `useGoals`) carry `status`, `target_amount` (number or null) and `progress` (number). **`last-progress` does not**: it carries only `goal_id` and `last_step_at` | `useLife.ts` `LifeGoal` · `lastProgress` |
 | `last-progress` lists **every** goal of the person (one row each, `last_step_at` null when there was no step) | `lastProgress`: `findMany` over the person's goals |
+| `GET /goals` also lists **every** goal of the person, whatever its status. So the two reads should carry exactly the same set of goal ids | `listGoals`: `findMany({ where: { user_id } })` |
+| The API never stores a π target of zero or below: every write passes `cleanTarget`, which keeps a finite number > 0 and turns anything else into `null`. `progress` is clamped at 0 or above (`addProgress`) | `cleanTarget` · `addProgress` |
 
 No backend change and no migration are needed. The frontend adds one BFF route, one rule, its copy and tests.
 
@@ -42,11 +50,17 @@ No backend change and no migration are needed. The frontend adds one BFF route, 
 2. it has a logged step: `last_step_at` is not null (a goal never progressed is not «stopped»; D1);
 3. if it has a π target, it is not reached. **The data comes from the goal as `GET /goals` returns it**
    (`target_amount`, `progress`), never from `last-progress`, which carries neither:
-   - `target_amount` null or ≤ 0 → no target; the condition holds;
-   - `target_amount` > 0 and `progress` a finite number < `target_amount` → not reached; the condition holds;
-   - `target_amount` > 0 and `progress` ≥ `target_amount` → reached; the rule does not hold;
-   - `target_amount` or `progress` not a finite number → **unknown: the rule is not shown for this goal**, and the
-     goal counts as unevaluated (§5);
+   **the contract, exactly** (rev. 3), matching what the API stores:
+
+   | `target_amount` | `progress` | Meaning |
+   |---|---|---|
+   | `null` | a finite number ≥ 0 | **no π target**: the condition holds |
+   | a finite number > 0 | a finite number ≥ 0, < target | a target, **not reached**: the condition holds |
+   | a finite number > 0 | a finite number ≥ target | **reached**: the rule does not hold |
+   | `0`, a negative number, `NaN`, `Infinity`, a string, missing | — | **invalid**: the API never writes it, so its presence means the data is not what the contract says. The goal is **unevaluated** (§5), never «no target» |
+   | — | negative, not a finite number, missing | **invalid**: the goal is **unevaluated** |
+
+   `null` is the only value that means «no target». A zero is not read as «no target».
 4. **calendar days, never hours** (D2, D4):
    - `last_step_local_day` = the phone's calendar day of `last_step_at` (`localDayKey(new Date(last_step_at))`),
      computed in the frontend, never on the server;
@@ -79,15 +93,29 @@ The rule needs `last-progress`. A read that fails is never evidence that there w
 rule in its place could show the wrong point: one the precedence puts below a stop the screen could not see. And
 when the read fails entirely, the screen does not even know **which** goals had progress.
 
-**Each goal is either evaluated or unevaluated.** A goal is **evaluated** only when all of these hold:
+**First, the two reads must be in step (rev. 3).** The set of goal ids in `GET /goals` and the set in `last-progress`
+are compared before any goal is evaluated:
+- every `goal_id` in `last-progress` appears **once** (a duplicate → not in step);
+- the two sets are **equal**: no id only in one of them, whether a goal created or deleted between the two reads,
+  or an extra row;
+- every `goal_id` is a non-empty string.
+
+If they are **not in step**, every goal is unevaluated for this computation, exactly as if `last-progress` had
+failed. No goal rule is shown on Today, no state is shown in My goals, and the journey rules are unaffected. The
+next load reads both again. The comparison is of ids only; nothing about a goal is taken from `last-progress` but
+its `last_step_at`.
+
+**Then each goal is either evaluated or unevaluated.** With the two reads in step, a goal is **evaluated** only when
+all of these hold:
 - the `last-progress` response has the expected shape (`goals` is a list);
 - exactly one row for that `goal_id` is in it;
 - the row's `last_step_at` is `null` or an instant `Date.parse` reads;
-- for a goal with a π target, its `target_amount` and `progress` are finite numbers (§3, condition 3).
+- its `target_amount` and `progress` follow the contract in §3, condition 3 (`target_amount` null or a finite
+  number > 0; `progress` a finite number ≥ 0).
 
 Anything else makes the goal **unevaluated**:
-- a row missing, duplicated or malformed;
-- a goal created between the two reads;
+- a row whose `last_step_at` is neither `null` nor a readable instant;
+- a `target_amount` or `progress` outside the contract;
 - `last-progress` that failed, or came back in the wrong shape (then **every** goal is unevaluated).
 
 **What the screens show:**
@@ -122,9 +150,13 @@ Anything else makes the goal **unevaluated**:
 - **D5:**
   - `last-progress` failed or in the wrong shape → no goal rule on Today; no state on any goal in My goals;
     the journey rules still shown;
-  - one goal's row missing, duplicated or with an unreadable `last_step_at` → that goal shows no state; no goal
-    rule on Today; the other goals keep their states in My goals;
-  - a π goal whose `progress` is not a number → unevaluated, the same way;
+  - **not in step (rev. 3):** an id only in `GET /goals` (a goal created between the reads), an id only in
+    `last-progress` (deleted between them), or a duplicate row → no goal rule on Today **and no state on any goal**
+    in My goals; the journey rules still shown;
+  - in step, but one goal's `last_step_at` unreadable → that goal shows no state; no goal rule on Today; the other
+    goals keep their states in My goals;
+  - **the π contract (rev. 3):** `target_amount` `null` → no target; `0`, `−5`, `NaN`, `"100"` → unevaluated (never
+    «no target»); `progress` negative or not a number → unevaluated;
   - the π condition is read from the goal (`target_amount`, `progress`), never from `last-progress`;
 - the local day at midnight in a non-UTC zone (the converter is the phone's).
 
