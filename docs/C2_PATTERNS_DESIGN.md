@@ -1,4 +1,4 @@
-# C2 · Life Patterns «after a conversation» — design (rev. 4, 30 Nov 2026) — **for review, no code**
+# C2 · Life Patterns «after a conversation» — design (rev. 5, 30 Nov 2026) — **for review, no code**
 
 **Status: Draft, for the owner's review.** Approving it allows the PRs in §11, each with its own review. Merging and
 deploying each need their own word. No backend or frontend work starts before the final version is approved.
@@ -33,6 +33,15 @@ historically** (§4.1).
 - The answered days were already safe: each is stored as the phone's day **at the moment of the answer**.
 - **The window:** the comparison uses exactly the server's window and the phone never cuts it again, so no answered
   day inside it is dropped (§4.1).
+
+**Revision 5** follows the owner's review of rev. 4, which approved D7 and the architecture, and asked for the
+window's edges to be exact:
+- **Cardinality:** rev. 4's `UTC date − N` with `day >= window_start` held N + 1 dates (N + 2 with a phone a day
+  ahead). The window is now **exactly 60 calendar dates, today (the server's UTC date) included** (§3.1).
+- **An upper bound:** every list now has one. No answer after today is read, and no summary that could only affect
+  a day outside the window. The summary kept the day before the window starts is still read.
+- **The read takes no parameter.** D1 fixed the window at 60, so `days` is removed: one window, one definition, and
+  nothing to validate.
 
 **This file is the one reference for C2.** Later revisions edit this file; there is no second design document.
 
@@ -103,7 +112,7 @@ state neither completeness nor minimisation, and **one new field** on a kept sum
 - A deleted summary takes its answered days with it, and its summary day stops counting; the next computation
   shows that at once (there is no stored result).
 
-### 3.1 The read: `GET /identity/life/patterns/days?days=N` (new, read-only)
+### 3.1 The read: `GET /identity/life/patterns/days` (new, read-only, no parameters)
 
 **Why not the existing `GET /journey?days=60`:**
 - it cannot say whether it is complete: it takes at most 500 entries and says nothing when it stops there, and the
@@ -114,39 +123,50 @@ state neither completeness nor minimisation, and **one new field** on a kept sum
 **The contract:**
 
 ```
-GET /identity/life/patterns/days?days=N         N = decimal digits 1–60; anything else, or repeated → 400
+GET /identity/life/patterns/days                any query string → 400 (no parameter exists)
 → 200 { complete: true,
-        window_start: "YYYY-MM-DD",               the first day included (the batch 1 §3.2 formula)
-        summaries: [{ id, kept_day, created_at }], EVERY kept entry in the bound below, no text
+        window_start: "YYYY-MM-DD",               the first day of the window (included)
+        window_end:   "YYYY-MM-DD",               the last day of the window (included) = today, the server's UTC date
+        summaries: [{ id, kept_day, created_at }], EVERY kept entry in the bounds below, no text
                                                    (kept_day "YYYY-MM-DD" or null; created_at only when kept_day is null)
-        answered:  [{ entry_id, day, answer }] }  EVERY step answer of the caller's kept entries, day >= window_start
+        answered:  [{ entry_id, day, answer }] }  EVERY step answer of the caller's kept entries in the window
 → 403 when JOURNEY is not kept or DISCOVERIES is not granted   (the server enforces the permission, P6)
 ```
 
-**The bounds (rev. 3): only what the comparison needs.**
-- `window_start` = UTC midnight of the server's UTC date − N days (batch 1 §3.2, unchanged). `answered` holds every
-  answer with `day >= window_start`; the step's entry may be older than the window, and is not required to be in
-  `summaries`.
-- **The summaries must include the day before the window starts,** because a summary kept on that day puts the
-  window's first answered day in `after`. The bound has two parts (rev. 4):
+**The window (rev. 5): exactly 60 calendar dates, today included.**
 
-  ```
-  kept_day >= window_start − 1                                  (a summary whose day is known)
-  OR (kept_day IS NULL AND created_at >= summaries_from)        (a summary kept before D7)
-  summaries_from = (window_start − 1 day) at 00:00 UTC − 14 hours
-  ```
+```
+T            = the server's UTC date when the read runs
+window_end   = T                       (included)
+window_start = T − 59 days             (included)          →  window_end − window_start + 1 = 60 dates
+```
 
-  A known day is bounded by the day itself, not its instant: the server accepts a day within ±1 of its UTC date
-  whatever the hour (as for step answers), so an instant bound could miss it. For an unknown day the instant bound
-  covers every zone from UTC−12 to UTC+14, so every summary that could affect a group is returned.
-- Nothing older is read. A history of thousands of old summaries changes nothing.
+Example: on 30 Nov 2026, the window is **2 Oct → 30 Nov**: 60 dates.
+
+**The bounds: only what the comparison needs, below AND above.**
+
+| List | Read | Why these edges |
+|---|---|---|
+| `answered` | `window_start <= day <= window_end` | The comparison's days, nothing else. The step's entry may be older than the window, and is not required to be in `summaries` |
+| `summaries`, day known | `window_start − 1 <= kept_day <= window_end − 1` | A summary can only put the **next** day in `after`. So the day before the window is needed (it can make `window_start` an `after` day), and a summary kept on `window_end` cannot affect any day in the window |
+| `summaries`, day unknown (kept before D7) | `created_at` in `[ (window_start − 2) 00:00Z , (window_end + 1) 00:00Z )` | Its local day was `u − 1`, `u` or `u + 1` (`u` = its UTC day, every zone from UTC−12 to UTC+14). It can make an answered day `D` ambiguous when `u ∈ {D − 2, D − 1, D}` (§4.1). For `D` in the window, that is `u` from `window_start − 2` to `window_end` |
+
+- A known day is bounded by the day itself, never by its instant: the server accepts a day within ±1 of its UTC
+  date at any hour, so an instant bound could miss it.
+- **Nothing outside these bounds is read:** no answered day before `window_start` or after `window_end`, and no
+  summary older or newer than the edges above. A history of thousands of old summaries changes nothing.
+- **A phone a day ahead:** the server accepts `T + 1` as an answer day (a phone already past midnight). Such an
+  answer is **outside today's window** (after `window_end`) and enters the window when the server's date reaches it,
+  within 14 hours at most. It is never lost and never counted early. This is said in §4.1.
+- On 30 Nov 2026: `answered` 2 Oct → 30 Nov; known summaries 1 Oct → 29 Nov; unknown summaries with `created_at`
+  from 30 Sep 00:00Z up to, not including, 1 Dec 00:00Z.
 
 **Completeness:**
 - **`complete` is a promise of the contract,** not a count. The server reads both bounded lists in **one
   transaction** (`REPEATABLE READ`, so both come from the same snapshot).
 - **The safety cap,** `PATTERN_READ_MAX = 2000`, applies to **each bounded list**, read as cap + 1. If either list
   goes over it, the server returns `complete: false` with **both lists empty**. It never returns a partial list
-  labelled complete. (Within 61–62 days, 2000 is far beyond what a person can produce: the cap is there to bound
+  labelled complete. (Within the window's 60 dates, 2000 is far beyond what a person can produce: the cap is there to bound
   the work, not to be reached.)
 - **The screen trusts only `complete === true`.** `false`, a missing field (an older backend), any other value or
   any shape error → **unknown** (§5), which shows nothing.
@@ -154,7 +174,8 @@ GET /identity/life/patterns/days?days=N         N = decimal digits 1–60; anyth
   goal. The screen opens the records it cites through the existing journey screen.
 - **Owner only:** the caller from the verified token (P6); no parameter names anyone else. Reads of the caller's own
   records are not audited, as every other own read in Life.
-- **BFF:** `GET /api/bff/life/patterns/days`, validating `days` the same way (anything else 400, nothing forwarded).
+- **BFF:** `GET /api/bff/life/patterns/days`, GET only, forwards no query string (any query → 400, nothing
+  forwarded).
 
 ## 4. Deriving the groups (pure, `src/lib/life/patterns.ts`)
 
@@ -202,13 +223,15 @@ The groups are derived **here, from the records**, never passed in (C0).
 - Unknown-day summaries leave the 60-day window by themselves, within about two months of D7.
 
 **The window and the phone's calendar:**
-- `window_start` is the server's UTC date − N. The answered days are the phone's days, within ±1 of the UTC date
-  when they were answered.
-- **The comparison's period is exactly the server's window:** every answered day `>= window_start` that the server
-  returns is used, and the phone never cuts it again with its own «today − 60». So no day inside the window is
-  dropped.
-- The window may start one calendar day earlier or later than «60 days back» on the phone. The screen never says
-  «the last 60 days». It shows the actual first and last day used.
+- The window is **exactly 60 calendar dates**, `window_start` to `window_end` included, with `window_end` = the
+  server's UTC date (§3.1). The answered days are the phone's days, stored within ±1 of the UTC date when they were
+  answered.
+- **The comparison's period is exactly the server's window:** every answered day the server returns is used, and
+  the phone never cuts it again with its own «today − 59». So no day inside the window is dropped.
+- **A phone ahead of UTC** (past midnight while the server's date is still the day before) can store an answer for
+  `window_end + 1`. It is outside today's window, not lost: it is read once the server's date reaches it (14 hours
+  at most). **A phone behind UTC** has every one of its days inside the window as usual.
+- The screen never says «the last 60 days». It shows the actual first and last day used.
 
 **What can still be off** (said in «How do we know this?» and in §6):
 - A phone whose clock or zone was wrong when it answered or kept a summary. The server accepts a day within ±1 of
@@ -338,7 +361,7 @@ each with what is and is not on screen. The unknown state shows nothing, never �
 
 **Copy:** 12 languages; no counts in «not enough»; no percentage anywhere; no forbidden words.
 
-**BFF:** `days` validated (1–60, anything else 400, nothing forwarded); the session is the owner; GET only.
+**BFF:** no query string (any → 400, nothing forwarded); the session is the owner; GET only.
 
 **Backend:**
 - `DISCOVERIES` grantable, audited; the rollback step.
@@ -353,7 +376,7 @@ each with what is and is not on screen. The unknown state shows nothing, never �
   3. more than 2000 rows **inside** the bounds (in either list) → `complete: false` and both lists empty;
   4. both lists come from one snapshot: a summary deleted (with its answers) by a concurrent transaction while the
      read is open appears in both lists or in neither, never in one only.
-- `days=1` and `days=60` at their edges, with the batch 1 §3.2 clock tests.
+- (rev. 5) the read takes no parameter: `?days=…` or any other query → 400.
 
 **Days and time zones (§4.1, owner's rev. 3 review):**
 - a step answered in UTC+2, then the phone moved to UTC+5: the day does not move (it is stored);
@@ -363,11 +386,22 @@ each with what is and is not on screen. The unknown state shows nothing, never �
   not;
 - an ambiguous day that a known summary already puts in `after` stays in `after`;
 - the count of days left out is shown, and never enters the gate;
-- **UTC boundaries:** the server clock at `23:59:59Z` and at `00:00:00Z` moves `window_start` by one day; an answered
-  day equal to `window_start` is used, `window_start − 1` is not returned; the phone, in UTC+14 at 00:30 local
-  and in UTC−12 at 23:30 local, uses every returned day and cuts none;
-- the summary bound: a `kept_day` of `window_start − 1` stored at any UTC hour is returned; an unknown-day summary
-  one second after `summaries_from` is returned, one second before is not;
+- **The window's cardinality and edges (rev. 5), with a fixed clock of `2026-11-30T12:00Z`:**
+  - `window_start = 2026-10-02`, `window_end = 2026-11-30`, and exactly 60 distinct dates between them;
+  - answered `2026-10-02` and `2026-11-30` are returned; `2026-10-01` and `2026-12-01` (a phone a day ahead) are
+    not;
+  - with the clock at `2026-11-30T23:59:59Z` and at `2026-12-01T00:00:00Z`, both edges move by exactly one day, and
+    the `2026-12-01` answer now enters;
+  - the phone, in UTC+14 at 00:30 local and in UTC−12 at 23:30 local, uses every returned day and cuts none;
+- **the summary bounds, above and below:**
+  - known: `kept_day` `2026-10-01` (the day before the window) is returned, stored at any UTC hour, and makes
+    `2026-10-02` an `after` day; `2026-09-30` is not returned; `2026-11-29` is returned; `2026-11-30` is not (it
+    could only affect `2026-12-01`, outside the window);
+  - unknown: `created_at` `2026-09-30T00:00:00Z` is returned, `2026-09-29T23:59:59Z` is not;
+    `2026-11-30T23:59:59Z` is returned, `2026-12-01T00:00:00Z` is not;
+- **no day outside the window enters the comparison or D2's span:** a stored answer outside the bounds, put there by
+  a fixture, changes neither the groups nor the span;
+- any query string → 400;
 - `POST /journey`: a valid `kept_day` stored; none → kept with null; an invalid one → 400, nothing kept.
 
 **Frontend, completeness:** `complete` false, missing, `"true"`, `1` → unknown; a 403 → unknown; only `true` with
@@ -396,11 +430,13 @@ step. The `kept_day` column may stay: it is read by nothing else.
 
 **Approved (owner, 30 Nov):** D1 · D2 · D3 · D5 as recommended (rev. 1); D4 with the switch's optional nature stated
 (§7); **D6: the new minimal read** (rev. 2). D5 is a review point only, never a launch gate or a basis to generalise.
-D2 is stated exactly in rev. 3. **Open: D7** (rev. 4).
+D2 is stated exactly in rev. 3. **D7 approved** (rev. 4): `kept_day` optional in the `POST` contract, never changed
+after it is kept, deleted with its summary, never backfilled. Rev. 5 makes D1's window exact (60 dates, both edges
+bounded).
 
 | # | Question | Recommendation | Why |
 |---|---|---|---|
-| **D1** | The window | **60 days**, the server's cap | The longest the data allows; 30 would rarely reach 5 + 5 |
+| **D1** | The window | **60 calendar dates, today included** (rev. 5: exactly 60, §3.1) | The longest the data allows; 30 would rarely reach 5 + 5 |
 | **D2** | The span condition | **A difference of at least 14 days** between the first and the last answered day (1 Nov → 15 Nov holds; → 14 Nov does not) | Not one number only: five days in one week say little |
 | **D3** | What «not enough» shows | **One quiet line, no counts** (§9) | Says the feature exists without a target to reach. The alternative is to show nothing at all |
 | **D4** | Where the switch lives | **Me, beside «your words return»** | One place for what Life may compute and show back |
