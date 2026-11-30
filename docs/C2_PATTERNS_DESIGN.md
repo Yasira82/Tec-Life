@@ -1,4 +1,4 @@
-# C2 · Life Patterns «after a conversation» — design (rev. 2, 30 Nov 2026) — **for review, no code**
+# C2 · Life Patterns «after a conversation» — design (rev. 3, 30 Nov 2026) — **for review, no code**
 
 **Status: Draft, for the owner's review.** Approving it allows the PRs in §11, each with its own review. Merging and
 deploying each need their own word. No backend or frontend work starts before the final version is approved.
@@ -11,6 +11,15 @@ the switch's optional nature stated, D5 as a review point only), with one **bloc
   read then silently drops the oldest. And the entries and their step days are read in two separate queries.
 - **Data minimisation and retention** (§3.1, §7): the read C2 uses carries only what C2 needs, and turning
   `DISCOVERIES` on changes no retention.
+
+**Revision 3** follows the owner's review of rev. 2, which approved D1–D6 (D6: the new minimal read) and asked for
+one change before the final approval:
+- **The read covers only what the comparison needs** (§3.1). Rev. 2 returned every kept summary of the person's
+  whole history, so a person with more than 2000 old summaries would get `complete: false` even when the 60 days
+  needed were small and complete. Now both lists are bounded to the window, the summaries including the day before
+  it starts (it can put the window's first day in `after`), and the safety cap applies to that bounded data only.
+- **D2 is stated exactly:** a **difference** of at least 14 days between the first and the last answered day
+  (§5, §12).
 
 **This file is the one reference for C2.** Later revisions edit this file; there is no second design document.
 
@@ -94,15 +103,35 @@ neither completeness nor minimisation.
 GET /identity/life/patterns/days?days=N         N = decimal digits 1–60; anything else, or repeated → 400
 → 200 { complete: true,
         window_start: "YYYY-MM-DD",               the first day included (the batch 1 §3.2 formula)
-        summaries: [{ id, created_at }],          EVERY kept entry of the caller, no text
-        answered:  [{ entry_id, day, answer }] }  EVERY step answer of those entries with day >= window_start
+        summaries: [{ id, created_at }],          EVERY kept entry with created_at >= summaries_from, no text
+        answered:  [{ entry_id, day, answer }] }  EVERY step answer of the caller's kept entries, day >= window_start
 → 403 when JOURNEY is not kept or DISCOVERIES is not granted   (the server enforces the permission, P6)
 ```
 
-- **`complete` is a promise of the contract,** not a count. The server reads both lists in **one transaction**
-  (`REPEATABLE READ`, so both come from the same snapshot) and **with no `take`**. If it ever has to stop early
-  (a hard safety cap, `PATTERN_READ_MAX = 2000` summaries, read as cap + 1), it returns `complete: false` and no
-  partial lists. It never returns a partial list labelled complete.
+**The bounds (rev. 3): only what the comparison needs.**
+- `window_start` = UTC midnight of the server's UTC date − N days (batch 1 §3.2, unchanged). `answered` holds every
+  answer with `day >= window_start`; the step's entry may be older than the window, and is not required to be in
+  `summaries`.
+- **The summaries must include the day before the window starts,** because a summary kept on that day puts the
+  window's first answered day in `after`. A summary's day is the **phone's** local day of its `created_at`, which the
+  server cannot know, so the bound is on the instant and covers every time zone (UTC−12 to UTC+14):
+
+  ```
+  summaries_from = (window_start − 1 day) at 00:00 UTC − 14 hours
+  ```
+
+  Any summary whose local day, in any zone, is `window_start − 1` or later has `created_at >= summaries_from`. The
+  phone converts each instant to its own local day and drops those before `window_start − 1`. They cannot affect any
+  group, because only a summary day equal to «an answered day − 1» counts.
+- Nothing older is read. A history of thousands of old summaries changes nothing.
+
+**Completeness:**
+- **`complete` is a promise of the contract,** not a count. The server reads both bounded lists in **one
+  transaction** (`REPEATABLE READ`, so both come from the same snapshot).
+- **The safety cap,** `PATTERN_READ_MAX = 2000`, applies to **each bounded list**, read as cap + 1. If either list
+  goes over it, the server returns `complete: false` with **both lists empty**. It never returns a partial list
+  labelled complete. (Within 61–62 days, 2000 is far beyond what a person can produce: the cap is there to bound
+  the work, not to be reached.)
 - **The screen trusts only `complete === true`.** `false`, a missing field (an older backend), any other value or
   any shape error → **unknown** (§5), which shows nothing.
 - **Minimal:** ids, instants, days and answers only. No summary text, no step text, no measure, no feeling, no
@@ -146,8 +175,10 @@ The screen is in exactly one state. Each is decided from the records just read; 
 1. **C0's floor:** at least **5 independent days in each group** (fixed in C0, not a parameter);
 2. **the `after` days come from at least 5 different summary days.** This follows from the rule (each summary day
    gives at most one `after` day), and it is tested so that a future change to the rule cannot break it silently;
-3. **the window holds the whole comparison:** the answered days span at least **14 calendar days** from the first
-   to the last (D2). Five busy days in one week say little about the person's days;
+3. **the window holds the whole comparison:** the **difference** between the last and the first answered day is
+   at least **14 days**, as calendar dates (`Date.UTC` of each `YYYY-MM-DD`, ÷ 86 400 000). Example: first 1 Nov,
+   last 15 Nov → 14 → holds; last 14 Nov → 13 → does not (D2). Five busy days in one week say little about the
+   person's days;
 4. **the read is complete:** `complete === true` in the response (§3.1). Anything else is **unknown**, not
    «not enough» and not a smaller comparison. The screen never infers completeness from a count.
 
@@ -223,6 +254,8 @@ Checked in all 12 languages for: no judgement, no «should», no percentage, the
 **Unit (`patterns.ts`, pure, the clock and the day converter as inputs):**
 - each grouping rule and every edge case in §4;
 - the gate: each of its four conditions failing alone → not enough; all passing → preliminary;
+- the span (D2): a difference of 13 days → not enough, 14 → holds;
+- a summary instant before the window's day − 1 (as the server's margin may return) changes no group;
 - 4 days in a group → not enough, 5 → passes that condition;
 - a time zone (UTC+3) cannot move a day between groups;
 - the observation passes C0 (`makeObservation`, `canShow`, groups counted from the records).
@@ -237,9 +270,17 @@ each with what is and is not on screen. The unknown state shows nothing, never �
 **Backend:**
 - `DISCOVERIES` grantable, audited; the rollback step.
 - The read (§3.1): 403 without JOURNEY, 403 without DISCOVERIES; `days` validated; only the caller's records; no text
-  field in the response (a test lists the keys); `complete: true` with every summary and every answer in the window
-  (real Postgres); `complete: false` and empty lists when the safety cap is exceeded (cap + 1 rows); both lists from
-  one snapshot (a concurrent write between them cannot appear in one list and not the other).
+  field in the response (a test lists the keys); `complete: true` with every summary and every answer in the bounds
+  (real Postgres).
+- **The bounds (rev. 3, owner's four tests), on real Postgres:**
+  1. a summary kept on the day before the window starts is returned, and on the phone it puts the window's first
+     answered day in `after`; tested at the bound's edge in UTC−12 and UTC+14 (one second inside is returned, one
+     second outside is not);
+  2. more than 2000 old summaries outside the bounds → `complete: true`, and none of them is returned;
+  3. more than 2000 rows **inside** the bounds (in either list) → `complete: false` and both lists empty;
+  4. both lists come from one snapshot: a summary deleted (with its answers) by a concurrent transaction while the
+     read is open appears in both lists or in neither, never in one only.
+- `days=1` and `days=60` at their edges, with the batch 1 §3.2 clock tests.
 
 **Frontend, completeness:** `complete` false, missing, `"true"`, `1` → unknown; a 403 → unknown; only `true` with
 a valid shape is read.
@@ -262,13 +303,14 @@ is said plainly in the PR; the comparison is verified by fixtures until real day
 
 ## 12. Decisions for the owner
 
-**Approved in principle on rev. 1 (owner, 30 Nov):** D1 · D2 · D3 · D5 as recommended; D4 with the switch's optional
-nature stated (§7). D5 is a review point only, never a launch gate or a basis to generalise. **Open: D6.**
+**Approved (owner, 30 Nov):** D1 · D2 · D3 · D5 as recommended (rev. 1); D4 with the switch's optional nature stated
+(§7); **D6: the new minimal read** (rev. 2). D5 is a review point only, never a launch gate or a basis to generalise.
+D2 is stated exactly in rev. 3.
 
 | # | Question | Recommendation | Why |
 |---|---|---|---|
 | **D1** | The window | **60 days**, the server's cap | The longest the data allows; 30 would rarely reach 5 + 5 |
-| **D2** | The span condition | **At least 14 calendar days** from the first to the last answered day | Not one number only: five days in one week say little |
+| **D2** | The span condition | **A difference of at least 14 days** between the first and the last answered day (1 Nov → 15 Nov holds; → 14 Nov does not) | Not one number only: five days in one week say little |
 | **D3** | What «not enough» shows | **One quiet line, no counts** (§9) | Says the feature exists without a target to reach. The alternative is to show nothing at all |
 | **D4** | Where the switch lives | **Me, beside «your words return»** | One place for what Life may compute and show back |
 | **D5** | The revisit point for a wider launch | **5 or more people with 10+ answered days in 30**, then a review | A floor to look again, never an automatic launch |
