@@ -1,4 +1,4 @@
-# C2 · Life Patterns «after a conversation» — design (rev. 3, 30 Nov 2026) — **for review, no code**
+# C2 · Life Patterns «after a conversation» — design (rev. 4, 30 Nov 2026) — **for review, no code**
 
 **Status: Draft, for the owner's review.** Approving it allows the PRs in §11, each with its own review. Merging and
 deploying each need their own word. No backend or frontend work starts before the final version is approved.
@@ -20,6 +20,19 @@ one change before the final approval:
   it starts (it can put the window's first day in `after`), and the safety cap applies to that bounded data only.
 - **D2 is stated exactly:** a **difference** of at least 14 days between the first and the last answered day
   (§5, §12).
+
+**Revision 4** follows the owner's review of rev. 3, which approved the bounded read, the UTC margin, the cap per
+list, `REPEATABLE READ`, D2 and D6, and asked for one more thing to be settled first: **what «a summary's day» means
+historically** (§4.1).
+- The code was checked: a journey entry stores **no time zone and no local day**, only `created_at`. So the day a
+  summary was kept **cannot be recovered** from today's data, and the design no longer claims it can. Converting
+  `created_at` with the phone's *current* zone (rev. 1–3) can move a summary by a day after a trip.
+- **D7 (new):** store the phone's day when a summary is kept, as B2 already does for its events (the owner's B2 D6).
+  Summaries kept before that have **no known day**: the answered days they could affect are **left out of both
+  groups**, and the screen says how many. Nothing is guessed.
+- The answered days were already safe: each is stored as the phone's day **at the moment of the answer**.
+- **The window:** the comparison uses exactly the server's window and the phone never cuts it again, so no answered
+  day inside it is dropped (§4.1).
 
 **This file is the one reference for C2.** Later revisions edit this file; there is no second design document.
 
@@ -76,13 +89,14 @@ or percentage; any AI.
 
 ## 3. Where the data comes from
 
-C2 adds no table and stores nothing. It needs **one new read** (§3.1), because the existing journey read can state
-neither completeness nor minimisation.
+C2 adds no table and stores no result. It needs **one new read** (§3.1), because the existing journey read can
+state neither completeness nor minimisation, and **one new field** on a kept summary, its day (`kept_day`, D7,
+§4.1).
 
 | Data | Source | Note |
 |---|---|---|
 | Answered days | `life_step_days` (`day`, `answer`) of the person's kept entries, in the window | The person's own calendar day, as their phone sent it |
-| Days a summary was kept | `life_journey_entries.created_at` of every kept entry | Converted to the **phone's** local day, `localDayKey(new Date(created_at))` |
+| Days a summary was kept | `life_journey_entries.kept_day` (new, D7): the phone's day **when it was kept** | A summary kept before D7 has none: its day is **unknown** (§4.1) |
 | Permission | `DISCOVERIES` (batch 1, not grantable yet) + `JOURNEY` kept | Both checked **on the server** (§3.1) |
 
 - Entries exist only while JOURNEY is kept. JOURNEY off → nothing to compute (§5).
@@ -103,7 +117,8 @@ neither completeness nor minimisation.
 GET /identity/life/patterns/days?days=N         N = decimal digits 1–60; anything else, or repeated → 400
 → 200 { complete: true,
         window_start: "YYYY-MM-DD",               the first day included (the batch 1 §3.2 formula)
-        summaries: [{ id, created_at }],          EVERY kept entry with created_at >= summaries_from, no text
+        summaries: [{ id, kept_day, created_at }], EVERY kept entry in the bound below, no text
+                                                   (kept_day "YYYY-MM-DD" or null; created_at only when kept_day is null)
         answered:  [{ entry_id, day, answer }] }  EVERY step answer of the caller's kept entries, day >= window_start
 → 403 when JOURNEY is not kept or DISCOVERIES is not granted   (the server enforces the permission, P6)
 ```
@@ -113,16 +128,17 @@ GET /identity/life/patterns/days?days=N         N = decimal digits 1–60; anyth
   answer with `day >= window_start`; the step's entry may be older than the window, and is not required to be in
   `summaries`.
 - **The summaries must include the day before the window starts,** because a summary kept on that day puts the
-  window's first answered day in `after`. A summary's day is the **phone's** local day of its `created_at`, which the
-  server cannot know, so the bound is on the instant and covers every time zone (UTC−12 to UTC+14):
+  window's first answered day in `after`. The bound has two parts (rev. 4):
 
   ```
+  kept_day >= window_start − 1                                  (a summary whose day is known)
+  OR (kept_day IS NULL AND created_at >= summaries_from)        (a summary kept before D7)
   summaries_from = (window_start − 1 day) at 00:00 UTC − 14 hours
   ```
 
-  Any summary whose local day, in any zone, is `window_start − 1` or later has `created_at >= summaries_from`. The
-  phone converts each instant to its own local day and drops those before `window_start − 1`. They cannot affect any
-  group, because only a summary day equal to «an answered day − 1» counts.
+  A known day is bounded by the day itself, not its instant: the server accepts a day within ±1 of its UTC date
+  whatever the hour (as for step answers), so an instant bound could miss it. For an unknown day the instant bound
+  covers every zone from UTC−12 to UTC+14, so every summary that could affect a group is returned.
 - Nothing older is read. A history of thousands of old summaries changes nothing.
 
 **Completeness:**
@@ -147,12 +163,66 @@ The groups are derived **here, from the records**, never passed in (C0).
 1. **Answered days:** the union of every entry's `days[]` in the window. Several entries answered on one day are
    **one day**; its answer is the best of them (`DONE` > `PARTLY` > `NOT_YET`). An unreadable day or answer is
    dropped (as C1 does), never guessed.
-2. **Summary days:** the set of local days of every kept entry's `created_at`. Unreadable → dropped.
-3. **Group of an answered day D:** `after` if `D − 1 day` is a summary day; otherwise `other`. A summary and an
-   answer on the same day: that day is `other` (it is not the day after).
+2. **Summary days:** the `kept_day` of every kept entry that has one. Entries without one are **unknown-day
+   summaries** (§4.1). An unreadable value is treated as unknown, never dropped silently.
+3. **Group of an answered day D:**
+   - `after` if `D − 1 day` is a known summary day;
+   - otherwise **left out** if an unknown-day summary could fall on `D − 1` (§4.1);
+   - otherwise `other`.
+
+   A summary and an answer on the same day: that day is `other` (it is not the day after).
 4. **Done count per group:** days whose answer is `DONE`. `PARTLY` is not done; days with no answer are not counted.
 5. **Days are compared as calendar dates** (`YYYY-MM-DD`, `Date.UTC` arithmetic), so a time zone cannot move a day
    from one group to the other.
+
+### 4.1 Days and time zones — what is known, and what is not
+
+**What a day means:**
+
+| Record | Its day | Stored? | A later time-zone change |
+|---|---|---|---|
+| A step answer | the phone's calendar day **when it was answered** | yes, `life_step_days.day` | moves nothing |
+| A summary kept after D7 | the phone's calendar day **when it was kept** | yes, `kept_day` (new) | moves nothing |
+| A summary kept before D7 | **unknown**: only the instant `created_at` was stored, with no zone | no | — |
+
+**The phone's current zone is never used to interpret a past record.** There is no fallback that converts
+`created_at` with today's zone and calls it the day it was kept.
+
+**An unknown-day summary:**
+- Its local day was one of `u − 1`, `u` or `u + 1`, where `u` is the UTC day of its `created_at`. That is the full
+  range of zones, UTC−12 to UTC+14.
+- So it **could** put in `after` an answered day `D` with `u ∈ {D − 2, D − 1, D}`.
+- Such a day is **ambiguous**:
+  - it is left out of **both** groups;
+  - its count is shown under «How do we know this?» («{n} days not counted: the day a summary was kept before
+    {date} is not known»);
+  - it never counts towards the gate.
+- A day that a **known** summary already puts in `after` stays in `after`: that fact holds whatever the unknown one
+  was.
+- Unknown-day summaries leave the 60-day window by themselves, within about two months of D7.
+
+**The window and the phone's calendar:**
+- `window_start` is the server's UTC date − N. The answered days are the phone's days, within ±1 of the UTC date
+  when they were answered.
+- **The comparison's period is exactly the server's window:** every answered day `>= window_start` that the server
+  returns is used, and the phone never cuts it again with its own «today − 60». So no day inside the window is
+  dropped.
+- The window may start one calendar day earlier or later than «60 days back» on the phone. The screen never says
+  «the last 60 days». It shows the actual first and last day used.
+
+**What can still be off** (said in «How do we know this?» and in §6):
+- A phone whose clock or zone was wrong when it answered or kept a summary. The server accepts a day within ±1 of
+  its UTC date and cannot check the rest.
+- «The day after» is calendar days, not hours: a summary at 23:50 and an answer at 00:10 are one day apart.
+
+**Keeping a summary (backend, D7):**
+- `POST /journey` takes `kept_day` (YYYY-MM-DD), validated exactly as a step day (a real date, within ±1 of the
+  server's UTC date).
+- It is **optional** in the contract: a summary sent without it (an older screen still open) is **kept**, with
+  `kept_day` null, i.e. unknown. A missing day must never cost the person their summary.
+- An invalid `kept_day` is a 400, as for a step answer.
+- The redesign's screen always sends it, read **at the tap** (as B2).
+- `kept_day` is never changed afterwards.
 
 Edge cases with their own tests: same-day summary and answer · several answers on one day · no summary at all
 (everything `other`) · a summary on the last day of the window · an answer a day ahead (the phone's +1 the server
@@ -214,7 +284,10 @@ state:
 - **It holds nothing.** C2 computes in the browser from the read it has just made; no result, count or date is
   stored anywhere, on the server or the phone. The consent is the permission to read the days and show the
   comparison.
-- **It changes no retention.** Turning it on writes only the consent row. The records it reads are the journey's
+- **It changes no retention.** Turning it on writes only the consent row. `kept_day` (D7) is stored with **every**
+  summary kept from now on, whether or not DISCOVERIES is on: one calendar date, of the same kind as the step-answer
+  days already stored. It lives and dies with its summary (deleted with it, by withdrawing JOURNEY, by purge and by
+  erasure), and adds no new record. The records it reads are the journey's
   own, kept and deleted exactly as today (deleting a summary, withdrawing JOURNEY, purge, erasure). Turning it off
   deletes nothing extra, because nothing extra exists.
 - **The read carries only what C2 needs** (§3.1): no text of any kind.
@@ -282,6 +355,21 @@ each with what is and is not on screen. The unknown state shows nothing, never �
      read is open appears in both lists or in neither, never in one only.
 - `days=1` and `days=60` at their edges, with the batch 1 §3.2 clock tests.
 
+**Days and time zones (§4.1, owner's rev. 3 review):**
+- a step answered in UTC+2, then the phone moved to UTC+5: the day does not move (it is stored);
+- a summary kept with `kept_day`, then the phone moved: its day does not move;
+- a summary with no `kept_day`: no conversion with the current zone happens anywhere (a test fails if
+  `created_at` is converted for grouping); the days `u`, `u + 1`, `u + 2` are left out of both groups; `u + 3` is
+  not;
+- an ambiguous day that a known summary already puts in `after` stays in `after`;
+- the count of days left out is shown, and never enters the gate;
+- **UTC boundaries:** the server clock at `23:59:59Z` and at `00:00:00Z` moves `window_start` by one day; an answered
+  day equal to `window_start` is used, `window_start − 1` is not returned; the phone, in UTC+14 at 00:30 local
+  and in UTC−12 at 23:30 local, uses every returned day and cuts none;
+- the summary bound: a `kept_day` of `window_start − 1` stored at any UTC hour is returned; an unknown-day summary
+  one second after `summaries_from` is returned, one second before is not;
+- `POST /journey`: a valid `kept_day` stored; none → kept with null; an invalid one → 400, nothing kept.
+
 **Frontend, completeness:** `complete` false, missing, `"true"`, `1` → unknown; a 403 → unknown; only `true` with
 a valid shape is read.
 
@@ -295,17 +383,20 @@ is said plainly in the PR; the comparison is verified by fixtures until real day
 
 1. KB record of the numbers and this direction (session 69 §9).
 2. This design → the owner's review → approval.
-3. **Backend PR:** `DISCOVERIES` grantable + the rollback step + the read of §3.1. No migration.
+3. **Backend PR:** `DISCOVERIES` grantable + the rollback step + the read of §3.1 + `kept_day` (D7): **one
+   migration**, a nullable `DATE` column, additive (`ADD COLUMN IF NOT EXISTS`), with no backfill. Nothing is
+   inferred for past entries.
 4. **Frontend PR:** `patterns.ts`, the BFF route, the card in My mirror, the switch in Me, copy, tests.
 5. **Separate small PR:** the distribution report in Life (§8).
 
-**Rollback:** revert the frontend PR (nothing is stored). The backend step is reversed by the checked SQL step.
+**Rollback:** revert the frontend PR (nothing is stored by C2). The consent step is reversed by the checked SQL
+step. The `kept_day` column may stay: it is read by nothing else.
 
 ## 12. Decisions for the owner
 
 **Approved (owner, 30 Nov):** D1 · D2 · D3 · D5 as recommended (rev. 1); D4 with the switch's optional nature stated
 (§7); **D6: the new minimal read** (rev. 2). D5 is a review point only, never a launch gate or a basis to generalise.
-D2 is stated exactly in rev. 3.
+D2 is stated exactly in rev. 3. **Open: D7** (rev. 4).
 
 | # | Question | Recommendation | Why |
 |---|---|---|---|
@@ -314,4 +405,5 @@ D2 is stated exactly in rev. 3.
 | **D3** | What «not enough» shows | **One quiet line, no counts** (§9) | Says the feature exists without a target to reach. The alternative is to show nothing at all |
 | **D4** | Where the switch lives | **Me, beside «your words return»** | One place for what Life may compute and show back |
 | **D5** | The revisit point for a wider launch | **5 or more people with 10+ answered days in 30**, then a review | A floor to look again, never an automatic launch |
+| **D7** | The day a summary was kept | **Store `kept_day`** from now on (one nullable column); summaries kept before it are unknown-day, and the days they could affect are left out and counted (§4.1) | The same rule the owner chose for B2 (D6 there): an event's day is the phone's day when it happened, stored. The alternative, no migration and the phone's current zone for every past summary, can move a summary by a day after a trip; the comparison would then have to say it is «by your current calendar», and still be wrong for that person |
 | **D6** | How completeness is proven | **A new minimal read** with `complete` stated by the contract (§3.1) | It proves completeness from one snapshot, carries no text, and lets the server enforce DISCOVERIES. The alternative, adding `complete` to `GET /journey`, keeps every summary's text in a read C2 does not need it for. Either one is an API change, and needs this approval |
