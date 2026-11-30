@@ -1,6 +1,6 @@
-# C2 · Life Patterns «after a conversation» — design (rev. 5, 30 Nov 2026) — **Design Approved** (owner, 30 Nov)
+# C2 · Life Patterns «after a conversation» — design (rev. 5.1, 30 Nov 2026) — **Design Approved** (owner, 30 Nov)
 
-**Status: Design Approved (owner, 30 Nov 2026), on rev. 5.** The approval covers the design only: it allows the
+**Status: Design Approved (owner, 30 Nov 2026), on rev. 5, then rev. 5.1 (§3.2).** The approval covers the design only: it allows the
 backend PR. The backend merge needs its own review; the frontend PR waits for the backend's approval; the
 distribution-report PR is separate; every production deploy needs its own word.
 
@@ -14,7 +14,7 @@ distribution-report PR is separate; every production deploy needs its own word.
   itself, and its `onProxyRes` only logs, so the body is passed through; the Life BFF (`forwardLife`) returns the
   gateway's body and status as they are. The frontend PR tests the BFF with both codes.
 
-**Rev. 5.1 (for the owner's review; the backend does not start before it is settled):** how the screens know
+**Rev. 5.1 (approved by the owner, 30 Nov):** how the screens know
 whether DISCOVERIES is on (§3.2). The approved design had two states, «off» and «journey off», and a switch in Me,
 but no way to read the switch's state, and it treated every 403 as «unknown».
 
