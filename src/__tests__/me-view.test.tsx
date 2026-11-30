@@ -43,7 +43,7 @@ describe('Me', () => {
     render(<MeView isPro={false} daysRemaining={null} onOpenJourney={vi.fn()} />);
     await screen.findByText('Graphic design');
     const ids = [...document.querySelectorAll('[data-testid^="me-"]')].map((e) => e.getAttribute('data-testid'));
-    expect(ids).toEqual(['me-identity', 'me-skills', 'me-journey', 'me-budget', 'me-privacy', 'me-words', 'me-settings', 'me-more']);
+    expect(ids).toEqual(['me-identity', 'me-skills', 'me-journey', 'me-budget', 'me-privacy', 'me-words', 'me-patterns', 'me-settings', 'me-more']);   // C2: beside «your words return»
     await waitFor(() => expect(screen.getByTestId('me-identity').textContent).toContain('@sara'));
   });
 

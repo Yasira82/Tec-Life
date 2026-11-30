@@ -61,6 +61,7 @@ const SHAPES: Record<string, unknown> = {
   '/api/bff/life/intent': { signals: [] },
   '/api/bff/life/words/settings': { granted: false, kinds: [], hidden: [] },
   '/api/bff/life/memory/answers': { keeping: true, answers: [] },
+  '/api/bff/life/patterns/settings': { granted: false },
   '/api/bff/life/cashflow': { period: '2026-11', in: null, in_status: 503, out: { total: '0', lines: [] }, out_status: null, net: null },
 };
 
@@ -653,6 +654,74 @@ test.describe('the redesign switch', () => {
     await nav.getByRole('button', { name: 'My mirror', exact: true }).click();
     await expect(page.getByTestId('memory-off')).toBeVisible();
     expect(reads).toEqual([]);
+  });
+
+  test('C2 «أنماط في أيامك» in Arabic, Pi Browser width: the comparison as counts, «كيف عرفنا هذا؟», not enough with no number, nothing when off; the switch in Me — 44×44, nothing sideways (docs/C2_PATTERNS_DESIGN.md)', async ({ context, page }) => {
+    await signIn(context, page, LISTED, await sign(LISTED), 'ar');
+    const key = (n: number) => { const d = new Date(Date.now() - n * 86_400_000); return d.toISOString().slice(0, 10); };
+    const full = {
+      complete: true, window_start: key(59), window_end: key(0),
+      summaries: [30, 27, 24, 21, 18].map((n) => ({ id: `s${n}`, kept_day: key(n), created_at: null })),
+      answered: [
+        ...[29, 26, 23, 20, 17].map((n, i) => ({ entry_id: 'e1', day: key(n), answer: i < 4 ? 'DONE' : 'PARTLY' })),
+        ...[10, 9, 8, 7, 6].map((n, i) => ({ entry_id: 'e1', day: key(n), answer: i < 2 ? 'DONE' : 'NOT_YET' })),
+      ],
+    };
+    let days: { status: number; body: unknown } = { status: 200, body: { success: true, data: full } };
+    await page.route('**/api/bff/life/patterns/days', (r) => r.fulfill({ status: days.status, contentType: 'application/json', body: JSON.stringify(days.body) }));
+    let granted = false; const puts: string[] = [];
+    await page.route('**/api/bff/life/patterns/settings', (r) => r.fulfill(ok({ granted })));
+    await page.route('**/api/bff/life/consent', (r) => {
+      if (r.request().method() === 'PUT') { puts.push(r.request().postData() ?? ''); granted = JSON.parse(r.request().postData() ?? '{}').consent?.DISCOVERIES === true; }
+      return r.fulfill(ok({ consent: [{ category: 'JOURNEY', granted: true }] }));
+    });
+    const tab = (name: string) => page.getByRole('navigation').last().getByRole('button', { name, exact: true }).click();
+    const sideways = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+
+    // Preliminary: the two counts, in Arabic digits, labelled «ملاحظة أولية», with the caution.
+    await page.goto('/app');
+    await tab('مرآتي');
+    const card = page.getByTestId('mirror-patterns');
+    await expect(card).toHaveAttribute('data-state', 'preliminary');
+    await expect(page.getByTestId('patterns-preliminary')).toHaveText('ملاحظة أولية');
+    await expect(page.getByTestId('patterns-after')).toHaveText('الأيام التي تلي حفظ خلاصة مباشرة: ٥. عملت خطوتك في ٤ منها.');
+    await expect(page.getByTestId('patterns-other')).toHaveText('باقي أيامك: ٥. عملت خطوتك في ٢ منها.');
+    await expect(page.getByTestId('patterns-caution')).toContainText('لا تقول إن الحديث هو السبب');
+    expect(await card.textContent()).not.toMatch(/[0-9%]/);
+    await page.getByTestId('patterns-how').locator('summary').click();
+    await expect(page.getByTestId('patterns-records')).toContainText('القاعدة:');
+    expect(await page.getByTestId('patterns-days-after').locator('li').count()).toBe(5);
+    const fold = await page.getByTestId('patterns-how').locator('summary').boundingBox();
+    expect(fold!.height).toBeGreaterThanOrEqual(43.5);
+    expect(await sideways()).toBe(true);
+
+    // Not enough: one quiet line, no number.
+    days = { status: 200, body: { success: true, data: { ...full, summaries: [] } } };
+    await page.reload(); await tab('مرآتي');
+    await expect(page.getByTestId('mirror-patterns')).toHaveAttribute('data-state', 'not_enough');
+    expect(await page.getByTestId('mirror-patterns').textContent()).not.toMatch(/[0-9٠-٩]/);
+
+    // Off, and an unknown refusal: nothing at all.
+    for (const body of [{ code: 'DISCOVERIES_OFF' }, { code: 'JOURNEY_OFF' }, { message: 'Forbidden' }]) {
+      days = { status: 403, body };
+      await page.reload(); await tab('مرآتي');
+      await expect(page.getByTestId('mirror-memory')).toBeVisible();
+      await page.waitForTimeout(300);
+      await expect(page.getByTestId('mirror-patterns')).toHaveCount(0);
+    }
+
+    // Me: the switch, off until turned on; it writes the consent (DISCOVERIES only), 44×44.
+    await tab('أنا');
+    const section = page.getByTestId('me-patterns');
+    await expect(section).toContainText('أنماط في أيامك');
+    const sw = section.getByRole('switch', { name: 'أنماط في أيامك' });
+    await expect(sw).toHaveAttribute('aria-checked', 'false');
+    const box = await sw.boundingBox();
+    expect(Math.min(box!.width, box!.height)).toBeGreaterThanOrEqual(43.5);
+    await sw.click();
+    await expect(sw).toHaveAttribute('aria-checked', 'true');
+    expect(puts.map((b) => JSON.parse(b))).toEqual([{ consent: { DISCOVERIES: true } }]);
+    expect(await sideways()).toBe(true);
   });
 
   test('My mirror in Arabic, Pi Browser width: Life Memory — newest first, obstacles collapsed, the filter, 44×44, nothing sideways', async ({ context, page }) => {
