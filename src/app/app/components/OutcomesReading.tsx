@@ -5,10 +5,11 @@
 // before/after measure, the feelings they picked, who came back. Nothing anyone wrote. Every
 // count under 5 comes back as null and reads "fewer than 5". Shown only to an admin: the service
 // answers 403 to everyone else, and then this renders nothing.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { C } from '@/lib-client/palette';
 import { useTranslation } from '@/lib/i18n';
 import { outcomesCopy } from '@/lib/life/outcomes-copy';
+import { localDigits, localDigitsInCopy } from '@/lib/life/digits';
 import { card } from './shared';
 
 type N = number | null;
@@ -21,10 +22,13 @@ interface Report {
   came_back_after_a_week: N;
 }
 
-export function OutcomesReading() {
+/** `onShown`: told once, after the reading is on screen (AdminReadings.tsx). */
+export function OutcomesReading({ onShown }: { onShown?: () => void } = {}) {
   const { locale } = useTranslation();
   const o = outcomesCopy(locale);
   const [report, setReport] = useState<Report | null>(null);
+  const told = useRef(false);
+  useEffect(() => { if (report && !told.current) { told.current = true; onShown?.(); } }, [report, onShown]);
 
   useEffect(() => {
     let live = true;
@@ -36,14 +40,14 @@ export function OutcomesReading() {
   }, []);
 
   if (!report) return null;
-  const n = (v: N | undefined) => (v == null ? o.fewer : String(v));
+  const n = (v: N | undefined) => (v == null ? localDigitsInCopy(locale, o.fewer) : localDigits(locale, v));
   const line = (label: string, v: N) => <div>{label}: <bdi>{n(v)}</bdi></div>;
   const head = (t: string) => <div style={{ color: C.text, fontWeight: 700, marginTop: 8 }}>{t}</div>;
 
   return (
     <section style={{ ...card, marginTop: 16 }}>
       <div style={{ fontSize: 15, fontWeight: 800, color: C.text, marginBottom: 4 }}>{o.title}</div>
-      <div style={{ fontSize: 12.5, color: C.subtext, lineHeight: 1.5, marginBottom: 8 }}>{o.hint}</div>
+      <div style={{ fontSize: 12.5, color: C.subtext, lineHeight: 1.5, marginBottom: 8 }}>{localDigitsInCopy(locale, o.hint)}</div>
       <div style={{ fontSize: 12.5, color: C.subtext, lineHeight: 1.7 }}>
         {line(o.people, report.people)}
         {line(o.entries, report.entries)}
@@ -69,7 +73,7 @@ export function OutcomesReading() {
         {line(o.measuresMoved, report.measures.moved)}
         {line(o.measuresSame, report.measures.unchanged)}
         {line(o.measuresUnknown, report.measures.unknown_or_not_counted)}
-        <div style={{ marginTop: 4 }}>{o.movedNote}</div>
+        <div style={{ marginTop: 4 }}>{localDigitsInCopy(locale, o.movedNote)}</div>
       </div>
     </section>
   );

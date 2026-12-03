@@ -97,7 +97,9 @@ describe('the step-days reading', () => {
     stub(200, report());
     render(<LocaleProvider><StepDaysReading /></LocaleProvider>);
     expect(await screen.findByText(stepDaysCopy('ar').title)).toBeTruthy();
-    expect(screen.getByTestId('step-days-band-1-4').textContent).toBe('أجابوا في 1–4 من الأيام: 7');
+    expect(screen.getByTestId('step-days-band-1-4').textContent).toBe('أجابوا في ١–٤ من الأيام: ٧')
+    expect(screen.getByTestId('step-days-review').textContent).toContain('(D5)');   // a code keeps its digits
+    expect(screen.getByTestId('step-days-review').textContent).toContain('٣٠');
   });
 });
 

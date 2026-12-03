@@ -6,11 +6,23 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import React from 'react';
 import { LocaleProvider } from '@/lib/i18n';
-import { localDigits } from '@/lib/life/digits';
+import { localDigits, localDigitsInCopy } from '@/lib/life/digits';
 import { fill } from '@/lib/life/today-copy';
 import { parseAmount, TARGET_MAX } from '@/lib/life/amount';
 import { MirrorView } from '../app/app/redesign/mirror/MirrorView';
 import { localDayKey, shiftDay } from '@/lib/life/step-week';
+
+describe('localDigitsInCopy — fixed copy that names codes', () => {
+  it('Arabic: the numbers change, a code (M6, D5) keeps its digits', () => {
+    expect(localDigitsInCopy('ar', 'نقطة مراجعة الأنماط (D5): 5 أشخاص لكلٍّ منهم 10 أيام خلال 30 يومًا.'))
+      .toBe('نقطة مراجعة الأنماط (D5): ٥ أشخاص لكلٍّ منهم ١٠ أيام خلال ٣٠ يومًا.');
+    expect(localDigitsInCopy('ar', 'M6 · أقل من 5')).toBe('M6 · أقل من ٥');
+    expect(localDigitsInCopy('ar', 'أجابوا في 1–4 من الأيام')).toBe('أجابوا في ١–٤ من الأيام');
+  });
+  it('every other language: unchanged', () => {
+    expect(localDigitsInCopy('en', 'Review point (D5): 5 people')).toBe('Review point (D5): 5 people');
+  });
+});
 
 describe('localDigits', () => {
   it('Arabic: Arabic-Indic digits and the Arabic decimal point', () => {

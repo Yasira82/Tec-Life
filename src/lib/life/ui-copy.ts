@@ -3,6 +3,7 @@
 // all twelve languages, like session-copy.ts; a missing key can only fall back to
 // English, never to an empty string.
 import type { Locale } from '@/lib/i18n/locales';
+import { pluralPhrase } from './plural';
 
 export interface UiCopy {
   ev: Record<'payment.completed' | 'order.created' | 'user.created' | 'kyc.verified' | 'epic.project.completed.v1' | 'zone.badge.issued.v1' | 'connection.milestone.v1' | 'order.paid.v1', string>;
@@ -28,7 +29,7 @@ const en: UiCopy = {
   preparing: 'Preparing…', confirmInPi: 'Confirm in Pi…', paymentFailed: 'Payment failed. Please try again.',
   paymentReceived: 'Payment received', activating: 'Activating Life Pro… this can take a few seconds. Reopen the app if the ★ PRO badge isn’t showing yet.',
   onPro: 'You’re on Life Pro', onProBody: 'Unlimited goals, goal reminders and personal economic reports are unlocked. Thanks for supporting TEC Life.',
-  expires: (n) => `Expires in ${n} day${n === 1 ? '' : 's'}`, renewNote: 'Re-subscribe to keep Pro — a one-time monthly payment, no auto-renewal.',
+  expires: (n) => pluralPhrase('en', n, { zero: 'Expires today', one: 'Expires in {n} day', other: 'Expires in {n} days' }), renewNote: 'Re-subscribe to keep Pro — a one-time monthly payment, no auto-renewal.',
   cancel: 'Cancel subscription', cancelling: 'Cancelling…', cancelConfirm: 'Cancel Pro in this app? Your Pro here ends now. Other apps and the Hub plan are not affected.', cancelFailed: 'Could not cancel',
   inviteTitle: 'Invite & earn', inviteAnon: 'Sign in with Pi to get your invite link — share it and earn a reward when a friend joins.',
   inviteBody: 'You both earn when a friend joins TEC through your link.', inviteCopy: 'Copy invite link', inviteCopied: '✓ Copied',
@@ -44,7 +45,10 @@ const ar: UiCopy = {
   preparing: 'جارٍ التحضير…', confirmInPi: 'أكّد في Pi…', paymentFailed: 'لم يتم الدفع. حاول مرة أخرى.',
   paymentReceived: 'تم استلام الدفعة', activating: 'جارٍ تفعيل Life Pro… قد يستغرق ذلك ثوانيَ. أعد فتح التطبيق إن لم تظهر علامة ★ PRO.',
   onPro: 'أنت مشترك في Life Pro', onProBody: 'الأهداف بلا حد، وتذكيرات الأهداف، والتقارير الاقتصادية الشخصية مفتوحة لك. شكرًا لدعمك TEC Life.',
-  expires: (n) => `ينتهي بعد ${n} ${n === 1 ? 'يوم' : n === 2 ? 'يومين' : n <= 10 ? 'أيام' : 'يومًا'}`, renewNote: 'جدّد الاشتراك لتحتفظ بـ Pro — دفعة واحدة كل شهر، بلا تجديد تلقائي.',
+  expires: (n) => pluralPhrase('ar', n, {
+    zero: 'ينتهي اليوم', one: 'ينتهي بعد يوم واحد', two: 'ينتهي بعد يومين',
+    few: 'ينتهي بعد {n} أيام', many: 'ينتهي بعد {n} يومًا', other: 'ينتهي بعد {n} يوم',
+  }), renewNote: 'جدّد الاشتراك لتحتفظ بـ Pro — دفعة واحدة كل شهر، بلا تجديد تلقائي.',
   cancel: 'إلغاء الاشتراك', cancelling: 'جارٍ الإلغاء…', cancelConfirm: 'إلغاء Pro في هذا التطبيق؟ ينتهي Pro هنا الآن، ولا تتأثر التطبيقات الأخرى ولا خطة الـ Hub.', cancelFailed: 'تعذّر الإلغاء',
   inviteTitle: 'ادعُ واكسب', inviteAnon: 'سجّل دخولك بـ Pi لتحصل على رابط دعوتك — شاركه واكسب مكافأة عندما ينضم صديق.',
   inviteBody: 'تكسبان معًا عندما ينضم صديق إلى TEC عبر رابطك.', inviteCopy: 'انسخ رابط الدعوة', inviteCopied: '✓ تم النسخ',

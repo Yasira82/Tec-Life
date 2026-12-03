@@ -8,10 +8,11 @@
 // 'DELETION_OPEN' } — after its admin check, so only an admin ever gets it — and this says so. Any OTHER 503 (the
 // gateway unreachable, the service starting) reaches every person, so it shows nothing: an admin card must never
 // appear to someone who is not an admin.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { C } from '@/lib-client/palette';
 import { useTranslation } from '@/lib/i18n';
 import { stepDaysCopy } from '@/lib/life/step-days-copy';
+import { localDigits, localDigitsInCopy } from '@/lib/life/digits';
 import { card } from './shared';
 
 type N = number | null;
@@ -46,10 +47,15 @@ export function parseStepDays(raw: unknown): Report | null {
 
 type View = { kind: 'none' } | { kind: 'busy' } | { kind: 'report'; report: Report };
 
-export function StepDaysReading() {
+/** `onShown`: told once, after the reading — or its «deletion open» note, which only an admin gets — is on
+ *  screen (AdminReadings.tsx). Any other refusal shows nothing and tells nothing. */
+export function StepDaysReading({ onShown }: { onShown?: () => void } = {}) {
   const { locale } = useTranslation();
   const s = stepDaysCopy(locale);
   const [view, setView] = useState<View>({ kind: 'none' });
+  const told = useRef(false);
+  useEffect(() => { if (view.kind !== 'none' && !told.current) { told.current = true; onShown?.(); } }, [view, onShown]);
+  const d = (t: string) => localDigitsInCopy(locale, t);
 
   useEffect(() => {
     let live = true;
@@ -73,26 +79,26 @@ export function StepDaysReading() {
     return (
       <section data-testid="step-days-reading" data-state="busy" style={{ ...card, marginTop: 16 }}>
         {title}
-        <div style={{ fontSize: 12.5, color: C.subtext }}>{s.busy}</div>
+        <div style={{ fontSize: 12.5, color: C.subtext }}>{d(s.busy)}</div>
       </section>
     );
   }
 
   const r = view.report;
-  const n = (v: N) => (v == null ? s.fewer : String(v));
+  const n = (v: N) => (v == null ? d(s.fewer) : localDigits(locale, v));
   const line = (label: string, v: N, id: string) => <div data-testid={id}>{label}: <bdi>{n(v)}</bdi></div>;
   const reached = r.at_least_10 != null && r.at_least_10 >= D5_PEOPLE;
 
   return (
     <section data-testid="step-days-reading" data-state="report" style={{ ...card, marginTop: 16 }}>
       {title}
-      <div style={{ fontSize: 12.5, color: C.subtext, lineHeight: 1.5, marginBottom: 8 }}>{s.hint}</div>
+      <div style={{ fontSize: 12.5, color: C.subtext, lineHeight: 1.5, marginBottom: 8 }}>{d(s.hint)}</div>
       <div style={{ fontSize: 12.5, color: C.subtext, lineHeight: 1.7 }}>
         {line(s.people, r.people, 'step-days-people')}
-        {BANDS.map((b) => line(s.band.replace('{r}', b.replace('-', '–')), r.by_days[b], `step-days-band-${b}`))}
-        {line(s.atLeast10, r.at_least_10, 'step-days-at-least-10')}
+        {BANDS.map((b) => line(d(s.band.replace('{r}', b.replace('-', '–'))), r.by_days[b], `step-days-band-${b}`))}
+        {line(d(s.atLeast10), r.at_least_10, 'step-days-at-least-10')}
         <div data-testid="step-days-review" data-reached={reached ? 'true' : 'false'} style={{ marginTop: 8 }}>
-          {s.review} {reached ? s.reviewReached : s.reviewNotYet}
+          {d(s.review)} {d(reached ? s.reviewReached : s.reviewNotYet)}
         </div>
       </div>
     </section>
