@@ -9,6 +9,7 @@ import React from 'react';
 import { MeView } from '../app/app/redesign/me/MeView';
 import { meCopy } from '@/lib/life/me-copy';
 import { en } from '@/lib/i18n/dictionaries/en';
+import { LocaleProvider } from '@/lib/i18n';
 
 vi.mock('@yasser172/tec-auth', () => ({ usePiAuth: () => ({ user: null, isAuthenticated: true, logout: vi.fn() }) }));
 
@@ -39,11 +40,31 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('Me', () => {
+  it('«Delete my Life data» is the last thing before «Log out»; the admin readings show nothing to a non-admin', async () => {
+    render(<MeView isPro={false} daysRemaining={null} onOpenJourney={vi.fn()} />);
+    await screen.findByText('Graphic design');
+    const del = screen.getByTestId('me-delete');
+    const logout = screen.getByRole('button', { name: en.life.settings.logout });
+    expect(del.nextElementSibling).toBe(logout);
+    expect(within(del).getByRole('button', { name: en.life.privacy.delete })).toBeTruthy();
+    await waitFor(() => expect(calls.filter((c) => c.url.startsWith('/api/bff/life/admin/'))).toHaveLength(3));
+    expect((screen.getByTestId('admin-readings') as HTMLElement).hidden).toBe(true);
+    expect(screen.queryByText(m.adminReadings)).toBeNull();
+  });
+
+  it('Arabic: the journey counts in the screen\'s digits, each noun in its plural form', async () => {
+    localStorage.setItem('tec_locale', 'ar');
+    try {
+      render(<LocaleProvider><MeView isPro={false} daysRemaining={null} onOpenJourney={vi.fn()} /></LocaleProvider>);
+      await waitFor(() => expect(screen.getByTestId('journey-counts').textContent).toBe('٢ ملخص · ١ محادثة'));
+    } finally { localStorage.clear(); }
+  });
+
   it('in order: identity, skills, journey, budget, privacy, words, settings (budget added by A1; «your words return» by B2, its own section after privacy)', async () => {
     render(<MeView isPro={false} daysRemaining={null} onOpenJourney={vi.fn()} />);
     await screen.findByText('Graphic design');
     const ids = [...document.querySelectorAll('[data-testid^="me-"]')].map((e) => e.getAttribute('data-testid'));
-    expect(ids).toEqual(['me-identity', 'me-skills', 'me-journey', 'me-budget', 'me-privacy', 'me-words', 'me-patterns', 'me-settings', 'me-more']);   // C2: beside «your words return»
+    expect(ids).toEqual(['me-identity', 'me-skills', 'me-journey', 'me-budget', 'me-privacy', 'me-words', 'me-patterns', 'me-settings', 'me-more', 'me-delete']);   // C2: beside «your words return»; deletion last (3 Dec)
     await waitFor(() => expect(screen.getByTestId('me-identity').textContent).toContain('@sara'));
   });
 
@@ -59,7 +80,7 @@ describe('Me', () => {
   it('my journey: what is kept, and the button opens the existing drawer', async () => {
     const open = vi.fn();
     render(<MeView isPro={false} daysRemaining={null} onOpenJourney={open} />);
-    await waitFor(() => expect(screen.getByTestId('me-journey').textContent).toContain('2 summaries · 1 conversations'));
+    await waitFor(() => expect(screen.getByTestId('me-journey').textContent).toContain('2 summaries · 1 conversation'));
     fireEvent.click(screen.getByRole('button', { name: m.openJourney }));
     expect(open).toHaveBeenCalledOnce();
   });

@@ -5,11 +5,12 @@
 // 403 to everyone else, and then this renders nothing. Every count under 5 comes
 // back as null and is shown as "fewer than 5"; there is no person and no text in
 // any of it.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { C } from '@/lib-client/palette';
 import { useTranslation } from '@/lib/i18n';
 import { sessionCopy } from '@/lib/life/session-copy';
 import { uiCopy } from '@/lib/life/ui-copy';
+import { localDigits, localDigitsInCopy } from '@/lib/life/digits';
 import { card } from './shared';
 
 type Metric = 's2_started' | 's7_reached' | 'm6_yes' | 'm6_somewhat' | 'm6_no'
@@ -25,10 +26,15 @@ interface Report {
 
 const pct = (v: number | null) => (v == null ? '—' : `${Math.round(v * 100)}%`);
 
-export function SessionReading() {
+/** `onAvailable` is told once, after the service answered with a reading and it has rendered — so «Admin
+ *  readings» can draw its heading only for someone the service let read it (AdminReadings.tsx). It says the
+ *  reading is AVAILABLE, not that it is visible: inside the closed fold it is rendered but `hidden`. */
+export function SessionReading({ onAvailable }: { onAvailable?: () => void } = {}) {
   const { locale } = useTranslation();
   const s = sessionCopy(locale);
   const [report, setReport] = useState<Report | null>(null);
+  const told = useRef(false);
+  useEffect(() => { if (report && !told.current) { told.current = true; onAvailable?.(); } }, [report, onAvailable]);
 
   useEffect(() => {
     let live = true;
@@ -40,24 +46,26 @@ export function SessionReading() {
   }, []);
 
   if (!report) return null;
-  const n = (v: number | null | undefined) => (v == null ? s.readingFewer : String(v));
+  const d = (t: string) => localDigitsInCopy(locale, t);
+  const n = (v: number | null | undefined) => (v == null ? d(s.readingFewer) : localDigits(locale, v));
+  const pc = (v: number | null) => localDigits(locale, pct(v));
   const clearerCount = (c: Shown) =>
     c.m6_yes == null && c.m6_somewhat == null ? null : (c.m6_yes ?? 0) + (c.m6_somewhat ?? 0);
 
   return (
     <section style={{ ...card, marginTop: 16 }}>
       <div style={{ fontSize: 15, fontWeight: 800, color: C.text, marginBottom: 4 }}>{s.readingTitle}</div>
-      <div style={{ fontSize: 12.5, color: C.subtext, lineHeight: 1.5, marginBottom: 12 }}>{s.readingHint}</div>
+      <div style={{ fontSize: 12.5, color: C.subtext, lineHeight: 1.5, marginBottom: 12 }}>{d(s.readingHint)}</div>
 
       <div role="status" style={{ fontSize: 14, fontWeight: 700, color: C.gold, marginBottom: 6 }}>
-        {s.readingResult[report.stage1.result] ?? report.stage1.result}
+        {d(s.readingResult[report.stage1.result] ?? report.stage1.result)}
       </div>
       {/* One figure per line, each value isolated with <bdi>: "M1", "%" and "—" are
           left-to-right, and run together on one Arabic line they reorder into noise. */}
       <dl style={{ fontSize: 13, color: C.text, marginBottom: 12, display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 12px' }}>
-        <dt>M1</dt><dd><bdi>{pct(report.stage1.m1)}</bdi></dd>
-        <dt>M6 · {s.readingClearer}</dt><dd><bdi>{pct(report.stage1.m6_clearer)}</bdi></dd>
-        <dt>M6 · {s.readingNo}</dt><dd><bdi>{pct(report.stage1.m6_no)}</bdi></dd>
+        <dt>M1</dt><dd><bdi>{pc(report.stage1.m1)}</bdi></dd>
+        <dt>M6 · {s.readingClearer}</dt><dd><bdi>{pc(report.stage1.m6_clearer)}</bdi></dd>
+        <dt>M6 · {s.readingNo}</dt><dd><bdi>{pc(report.stage1.m6_no)}</bdi></dd>
       </dl>
 
       {report.real_use && (
@@ -67,7 +75,7 @@ export function SessionReading() {
             {report.real_use.met ? s.realUseMet : s.realUseNotYet}
           </div>
           <div style={{ fontSize: 12, color: C.subtext, lineHeight: 1.5 }}>
-            {s.realUseBar.replace('{reached}', String(report.real_use.bar.reached)).replace('{after}', String(report.real_use.bar.after))}
+            {d(s.realUseBar.replace('{reached}', String(report.real_use.bar.reached)).replace('{after}', String(report.real_use.bar.after)))}
           </div>
           <div style={{ fontSize: 12.5, color: C.text, marginTop: 4 }}>
             {s.readingReached}: <bdi>{n(report.real_use.reached)}</bdi> · {s.readingAfter}: <bdi>{n(report.real_use.after)}</bdi>
@@ -81,7 +89,7 @@ export function SessionReading() {
         <summary style={{ fontSize: 13, fontWeight: 700, color: C.gold, cursor: 'pointer', minHeight: 32 }}>{uiCopy(locale).showWeeks}</summary>
       {report.weeks.map((w) => (
         <div key={w.week_start} style={{ fontSize: 12.5, color: C.subtext, lineHeight: 1.7, borderTop: `1px solid ${C.border}`, paddingTop: 6, marginTop: 6 }}>
-          <div style={{ color: C.text, fontWeight: 700 }}>{s.readingWeek} <bdi>{w.week_start}</bdi></div>
+          <div style={{ color: C.text, fontWeight: 700 }}>{s.readingWeek} <bdi>{localDigits(locale, w.week_start)}</bdi></div>
           <div>{s.readingStarted}: <bdi>{n(w.counts.s2_started)}</bdi></div>
           <div>{s.readingReached}: <bdi>{n(w.counts.s7_reached)}</bdi></div>
           <div>{s.readingClearer}: <bdi>{n(clearerCount(w.counts))}</bdi></div>

@@ -395,9 +395,10 @@ test.describe('the redesign switch', () => {
     const failed = page.getByTestId('journey-counts-failed');
     await expect(failed).toBeVisible();
     await expect(page.getByTestId('me-journey')).not.toContainText('٠ ملخصات');
+    await expect(page.getByTestId('me-journey')).not.toContainText('لا ملخصات');
     convsDown = false;
     await failed.getByRole('button').click();
-    await expect(page.getByTestId('journey-counts')).toHaveText('٣ ملخصات · ٠ محادثات');
+    await expect(page.getByTestId('journey-counts')).toHaveText('٣ ملخصات · لا محادثات');
     await expect(page.getByText('شخص يخطط قبل أن ينفق')).toBeVisible();
     // Off, confirmed: the screen reads again and no longer shows what was deleted.
     await page.getByRole('switch', { name: 'احتفظ بملخصات رحلتي' }).click();
@@ -405,7 +406,7 @@ test.describe('the redesign switch', () => {
     await expect(box).toHaveAttribute('data-phase', 'ready');
     await box.getByRole('button', { name: 'احذف وأوقف' }).click();
     await expect(box).toBeHidden();
-    await expect(page.getByTestId('journey-counts')).toHaveText('٠ ملخصات · ٠ محادثات');
+    await expect(page.getByTestId('journey-counts')).toHaveText('لا ملخصات · لا محادثات');
     await expect(page.getByText('شخص يخطط قبل أن ينفق')).toBeHidden();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
   });

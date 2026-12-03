@@ -6,10 +6,15 @@
 //   • the per-kind switches are what TEC AI in the Hub may read; Life's coach does not read them.
 // Everything else on the screen reuses the dictionaries' words. A missing language is English.
 import type { Locale } from '@/lib/i18n/locales';
+import type { PluralForms } from './plural';
 
 export interface MeCopy {
   manage: string; noSkills: string;
   journey: string; counts: string; openJourney: string;
+  /** «My journey»'s two counts as number + noun, chosen by the language's plural rules (plural.ts). Where it
+   *  is given, `counts` joins two whole phrases (`{s}`, `{c}`); where it is not, `counts` holds the nouns
+   *  itself and the numbers are put in as they are. */
+  countForms?: { s: PluralForms; c: PluralForms };
   /** «My journey» when what is kept could not be counted — never shown as 0. */
   countsFailed: string;
   /** «My skills» when the list could not be read — never shown as «no skills». */
@@ -20,6 +25,8 @@ export interface MeCopy {
   storedNotRead: string;
   offConfirm: string; offSummaries: string; offConversations: string; offDo: string; offKeep: string;
   settings: string; more: string;
+  /** The fold over the owner's readings — drawn only for someone the service lets read them. */
+  adminReadings: string;
   /** The confirmation's states: counting, a count that could not be read, deleting, a refusal. */
   counting: string; countFailed: string; deleting: string; offFailed: string;
   /** A list that came back at the service's cap: the true total may be higher. `{n}` = the cap. */
@@ -31,7 +38,8 @@ export interface MeCopy {
 
 const en: MeCopy = {
   manage: 'Manage', noSkills: 'No skills yet.',
-  journey: 'My journey', counts: '{s} summaries · {c} conversations', openJourney: 'Open my journey',
+  journey: 'My journey', counts: '{s} · {c}',
+  countForms: { s: { one: '{n} summary', other: '{n} summaries' }, c: { one: '{n} conversation', other: '{n} conversations' } }, openJourney: 'Open my journey',
   gKeep: 'What Life keeps', gHub: 'What TEC AI in the Hub may read',
   gHubNote: 'Each kind stays off until you turn it on. This is for TEC AI in the Hub, not for Life’s coach.',
   gReminder: 'Reminder',
@@ -42,14 +50,20 @@ const en: MeCopy = {
   storedNotRead: 'Right now: kept for you, and not read by your coach, because journey summaries are off.',
   offConfirm: 'Right now we found {n}. When you confirm, everything kept at that moment is deleted, and it cannot be undone.', offSummaries: '{n} summaries', offConversations: '{n} conversations',
   offDo: 'Delete and turn off', offKeep: 'Keep it on',
-  settings: 'Settings', more: 'Help, links and about',
+  settings: 'Settings', more: 'Help, links and about', adminReadings: 'Admin readings',
   counting: 'Checking how much would be deleted…', countFailed: 'Couldn’t check how much would be deleted, so nothing was changed.', deleting: 'Deleting…', offFailed: 'Couldn’t turn it off. The switch shows what is saved now.', atLeast: 'at least {n}', andSelf: ' and your «I’m becoming» sentence', saveFailed: 'Couldn’t save that change. The switch shows what is saved now.', loadFailed: 'Couldn’t load your privacy settings. Nothing has changed — try again.', retry: 'Try again',
   countsFailed: 'Couldn’t count what is kept.', skillsFailed: 'Couldn’t load your skills.',
 };
 
 const ar: MeCopy = {
   manage: 'إدارة', noSkills: 'لا توجد مهارات بعد.',
-  journey: 'رحلتي', counts: '{s} ملخصات · {c} محادثات', openJourney: 'افتح رحلتي',
+  journey: 'رحلتي', counts: '{s} · {c}',
+  // `two` keeps the number with the singular («٢ ملخص»): a counter shows its number, and «٢ ملخصان»
+  // would mark the dual twice (owner review, 3 Dec 2026). `other` (100, 200, …) takes the singular.
+  countForms: {
+    s: { zero: 'لا ملخصات', one: '{n} ملخص', two: '{n} ملخص', few: '{n} ملخصات', many: '{n} ملخصًا', other: '{n} ملخص' },
+    c: { zero: 'لا محادثات', one: '{n} محادثة', two: '{n} محادثة', few: '{n} محادثات', many: '{n} محادثةً', other: '{n} محادثة' },
+  }, openJourney: 'افتح رحلتي',
   gKeep: 'ما يحتفظ به Life', gHub: 'ما يمكن لـ TEC AI في الـ Hub قراءته',
   gHubNote: 'كل نوع يبقى مغلقًا حتى تشغّله بنفسك. هذا خاص بـ TEC AI في الـ Hub، وليس بمدرب Life.',
   gReminder: 'تذكير',
@@ -60,7 +74,7 @@ const ar: MeCopy = {
   storedNotRead: 'الآن: محفوظة لك، ولا يقرؤها مدربك لأن ملخصات الرحلة متوقفة.',
   offConfirm: 'عثرنا حاليًا على {n}. عند التأكيد سيُحذف كل ما هو محفوظ وقت تنفيذ العملية، ولا يمكن التراجع.', offSummaries: '{n} ملخصات', offConversations: '{n} محادثات',
   offDo: 'احذف وأوقف', offKeep: 'أبقِه مفعّلًا',
-  settings: 'الإعدادات', more: 'المساعدة والروابط وعن التطبيق',
+  settings: 'الإعدادات', more: 'المساعدة والروابط وعن التطبيق', adminReadings: 'قراءات الإدارة',
   counting: 'جارٍ التحقق مما سيُحذف…', countFailed: 'تعذّر معرفة ما سيُحذف، لذلك لم يتغير شيء.', deleting: 'جارٍ الحذف…', offFailed: 'تعذّر الإيقاف. المفتاح يعرض الآن ما هو محفوظ فعلًا.', atLeast: '{n} على الأقل', andSelf: ' وجملة «أنا ببقى…»', saveFailed: 'تعذّر حفظ هذا التغيير. المفتاح يعرض الآن ما هو محفوظ فعلًا.', loadFailed: 'تعذّر تحميل إعدادات الخصوصية. لم يتغير شيء — حاول مرة أخرى.', retry: 'حاول مرة أخرى',
   countsFailed: 'تعذّر عدّ ما هو محفوظ.', skillsFailed: 'تعذّر تحميل مهاراتك.',
 };
@@ -78,7 +92,7 @@ const es: MeCopy = {
   storedNotRead: 'Ahora: guardadas para ti y tu coach no las lee, porque los resúmenes están apagados.',
   offConfirm: 'Ahora mismo encontramos {n}. Al confirmar se borra todo lo guardado en ese momento, y no se puede deshacer.', offSummaries: '{n} resúmenes', offConversations: '{n} conversaciones',
   offDo: 'Borrar y apagar', offKeep: 'Dejarlo activo',
-  settings: 'Ajustes', more: 'Ayuda, enlaces e información',
+  settings: 'Ajustes', more: 'Ayuda, enlaces e información', adminReadings: 'Lecturas de administración',
   counting: 'Comprobando cuánto se borraría…', countFailed: 'No se pudo comprobar cuánto se borraría, así que no se cambió nada.', deleting: 'Borrando…', offFailed: 'No se pudo apagar. El interruptor muestra lo que está guardado ahora.', atLeast: 'al menos {n}', andSelf: ' y tu frase «Me estoy convirtiendo en…»', saveFailed: 'No se pudo guardar ese cambio. El interruptor muestra lo que está guardado ahora.', loadFailed: 'No se pudieron cargar tus ajustes de privacidad. No cambió nada; inténtalo de nuevo.', retry: 'Reintentar',
   countsFailed: 'No se pudo contar lo que se guarda.', skillsFailed: 'No se pudieron cargar tus habilidades.',
 };
@@ -96,7 +110,7 @@ const fr: MeCopy = {
   storedNotRead: 'Pour l’instant : conservées pour vous, et non lues par votre coach, car les résumés sont désactivés.',
   offConfirm: 'Nous trouvons actuellement {n}. En confirmant, tout ce qui est conservé à ce moment-là est supprimé, sans retour possible.', offSummaries: '{n} résumés', offConversations: '{n} conversations',
   offDo: 'Supprimer et désactiver', offKeep: 'Laisser activé',
-  settings: 'Réglages', more: 'Aide, liens et à propos',
+  settings: 'Réglages', more: 'Aide, liens et à propos', adminReadings: 'Lectures d’administration',
   counting: 'Vérification de ce qui serait supprimé…', countFailed: 'Impossible de vérifier ce qui serait supprimé ; rien n’a été modifié.', deleting: 'Suppression…', offFailed: 'Impossible de désactiver. L’interrupteur montre ce qui est enregistré.', atLeast: 'au moins {n}', andSelf: ' et votre phrase « Je deviens… »', saveFailed: 'Impossible d’enregistrer ce changement. L’interrupteur montre ce qui est enregistré.', loadFailed: 'Impossible de charger vos réglages de confidentialité. Rien n’a changé — réessayez.', retry: 'Réessayer',
   countsFailed: 'Impossible de compter ce qui est conservé.', skillsFailed: 'Impossible de charger vos compétences.',
 };
@@ -114,7 +128,7 @@ const pt: MeCopy = {
   storedNotRead: 'Agora: guardadas para você, e seu coach não as lê, porque os resumos estão desligados.',
   offConfirm: 'Agora encontramos {n}. Ao confirmar, tudo o que estiver guardado naquele momento é apagado, e não pode ser desfeito.', offSummaries: '{n} resumos', offConversations: '{n} conversas',
   offDo: 'Apagar e desligar', offKeep: 'Manter ligado',
-  settings: 'Ajustes', more: 'Ajuda, links e sobre',
+  settings: 'Ajustes', more: 'Ajuda, links e sobre', adminReadings: 'Leituras de administração',
   counting: 'Verificando quanto seria apagado…', countFailed: 'Não foi possível verificar quanto seria apagado, então nada mudou.', deleting: 'Apagando…', offFailed: 'Não foi possível desligar. O interruptor mostra o que está salvo agora.', atLeast: 'pelo menos {n}', andSelf: ' e sua frase «Estou me tornando…»', saveFailed: 'Não foi possível salvar essa mudança. O interruptor mostra o que está salvo agora.', loadFailed: 'Não foi possível carregar suas configurações de privacidade. Nada mudou — tente de novo.', retry: 'Tentar de novo',
   countsFailed: 'Não foi possível contar o que está guardado.', skillsFailed: 'Não foi possível carregar suas habilidades.',
 };
@@ -132,7 +146,7 @@ const tr: MeCopy = {
   storedNotRead: 'Şu an: senin için saklanıyor, koçun okumuyor, çünkü özetler kapalı.',
   offConfirm: 'Şu an {n} bulduk. Onayladığında o anda kayıtlı olan her şey silinir ve geri alınamaz.', offSummaries: '{n} özet', offConversations: '{n} konuşma',
   offDo: 'Sil ve kapat', offKeep: 'Açık kalsın',
-  settings: 'Ayarlar', more: 'Yardım, bağlantılar ve hakkında',
+  settings: 'Ayarlar', more: 'Yardım, bağlantılar ve hakkında', adminReadings: 'Yönetici okumaları',
   counting: 'Nelerin silineceği kontrol ediliyor…', countFailed: 'Nelerin silineceği kontrol edilemedi, bu yüzden hiçbir şey değişmedi.', deleting: 'Siliniyor…', offFailed: 'Kapatılamadı. Anahtar şu an kayıtlı olanı gösteriyor.', atLeast: 'en az {n}', andSelf: ' ve «Dönüştüğüm kişi…» cümlen', saveFailed: 'Bu değişiklik kaydedilemedi. Anahtar şu an kayıtlı olanı gösteriyor.', loadFailed: 'Gizlilik ayarların yüklenemedi. Hiçbir şey değişmedi — tekrar dene.', retry: 'Tekrar dene',
   countsFailed: 'Saklananlar sayılamadı.', skillsFailed: 'Becerilerin yüklenemedi.',
 };
@@ -150,7 +164,7 @@ const ru: MeCopy = {
   storedNotRead: 'Сейчас: хранятся для вас, коуч их не читает, потому что резюме выключены.',
   offConfirm: 'Сейчас найдено: {n}. После подтверждения будет удалено всё, что сохранено на момент удаления. Отменить нельзя.', offSummaries: 'резюме — {n}', offConversations: 'разговоров — {n}',
   offDo: 'Удалить и выключить', offKeep: 'Оставить включённым',
-  settings: 'Настройки', more: 'Помощь, ссылки и о приложении',
+  settings: 'Настройки', more: 'Помощь, ссылки и о приложении', adminReadings: 'Отчёты администратора',
   counting: 'Проверяем, что будет удалено…', countFailed: 'Не удалось проверить, что будет удалено, поэтому ничего не изменилось.', deleting: 'Удаляем…', offFailed: 'Не удалось выключить. Переключатель показывает сохранённое состояние.', atLeast: 'не менее {n}', andSelf: ' и ваша фраза «Я становлюсь…»', saveFailed: 'Не удалось сохранить изменение. Переключатель показывает сохранённое состояние.', loadFailed: 'Не удалось загрузить настройки конфиденциальности. Ничего не изменилось — попробуйте снова.', retry: 'Повторить',
   countsFailed: 'Не удалось посчитать сохранённое.', skillsFailed: 'Не удалось загрузить ваши навыки.',
 };
@@ -168,7 +182,7 @@ const hi: MeCopy = {
   storedNotRead: 'अभी: आपके लिए रखी गई हैं, कोच इन्हें नहीं पढ़ता क्योंकि सारांश बंद हैं।',
   offConfirm: 'अभी हमें {n} मिले। पुष्टि करने पर उस समय तक सहेजा गया सब कुछ मिट जाएगा, और यह वापस नहीं होगा।', offSummaries: '{n} सारांश', offConversations: '{n} बातचीत',
   offDo: 'मिटाएँ और बंद करें', offKeep: 'चालू रहने दें',
-  settings: 'सेटिंग्स', more: 'मदद, लिंक और जानकारी',
+  settings: 'सेटिंग्स', more: 'मदद, लिंक और जानकारी', adminReadings: 'एडमिन रीडिंग',
   counting: 'जाँच रहे हैं कि क्या मिटेगा…', countFailed: 'यह जाँचा नहीं जा सका कि क्या मिटेगा, इसलिए कुछ नहीं बदला।', deleting: 'मिटाया जा रहा है…', offFailed: 'बंद नहीं हो सका। स्विच अभी वही दिखा रहा है जो सहेजा गया है।', atLeast: 'कम से कम {n}', andSelf: ' और आपका «मैं बन रहा हूँ…» वाक्य', saveFailed: 'यह बदलाव सहेजा नहीं जा सका। स्विच अभी वही दिखा रहा है जो सहेजा गया है।', loadFailed: 'आपकी गोपनीयता सेटिंग्स लोड नहीं हो सकीं। कुछ नहीं बदला — फिर कोशिश करें।', retry: 'फिर से कोशिश करें',
   countsFailed: 'जो सहेजा गया है उसे गिना नहीं जा सका।', skillsFailed: 'आपके कौशल लोड नहीं हो सके।',
 };
@@ -186,7 +200,7 @@ const id: MeCopy = {
   storedNotRead: 'Saat ini: disimpan untukmu, dan tidak dibaca coach karena ringkasan dimatikan.',
   offConfirm: 'Saat ini kami menemukan {n}. Saat dikonfirmasi, semua yang tersimpan pada saat itu dihapus dan tidak bisa dibatalkan.', offSummaries: '{n} ringkasan', offConversations: '{n} percakapan',
   offDo: 'Hapus dan matikan', offKeep: 'Biarkan menyala',
-  settings: 'Pengaturan', more: 'Bantuan, tautan, dan tentang',
+  settings: 'Pengaturan', more: 'Bantuan, tautan, dan tentang', adminReadings: 'Bacaan admin',
   counting: 'Memeriksa apa yang akan dihapus…', countFailed: 'Tidak bisa memeriksa apa yang akan dihapus, jadi tidak ada yang diubah.', deleting: 'Menghapus…', offFailed: 'Tidak bisa dimatikan. Sakelar menunjukkan yang tersimpan sekarang.', atLeast: 'setidaknya {n}', andSelf: ' dan kalimat «Aku sedang menjadi…»', saveFailed: 'Perubahan itu tidak bisa disimpan. Sakelar menunjukkan yang tersimpan sekarang.', loadFailed: 'Pengaturan privasimu tidak bisa dimuat. Tidak ada yang berubah — coba lagi.', retry: 'Coba lagi',
   countsFailed: 'Tidak bisa menghitung yang disimpan.', skillsFailed: 'Keahlianmu tidak bisa dimuat.',
 };
@@ -204,7 +218,7 @@ const vi: MeCopy = {
   storedNotRead: 'Hiện tại: được lưu cho bạn, coach không đọc vì bản tóm tắt đang tắt.',
   offConfirm: 'Hiện chúng tôi tìm thấy {n}. Khi bạn xác nhận, mọi thứ đang được lưu tại thời điểm đó sẽ bị xóa và không thể hoàn tác.', offSummaries: '{n} bản tóm tắt', offConversations: '{n} cuộc trò chuyện',
   offDo: 'Xóa và tắt', offKeep: 'Giữ bật',
-  settings: 'Cài đặt', more: 'Trợ giúp, liên kết và giới thiệu',
+  settings: 'Cài đặt', more: 'Trợ giúp, liên kết và giới thiệu', adminReadings: 'Số liệu quản trị',
   counting: 'Đang kiểm tra những gì sẽ bị xóa…', countFailed: 'Không kiểm tra được những gì sẽ bị xóa, nên chưa có gì thay đổi.', deleting: 'Đang xóa…', offFailed: 'Không tắt được. Công tắc đang hiển thị trạng thái đã lưu.', atLeast: 'ít nhất {n}', andSelf: ' và câu «Tôi đang trở thành…» của bạn', saveFailed: 'Không lưu được thay đổi. Công tắc đang hiển thị trạng thái đã lưu.', loadFailed: 'Không tải được cài đặt quyền riêng tư. Chưa có gì thay đổi — hãy thử lại.', retry: 'Thử lại',
   countsFailed: 'Không đếm được những gì đang lưu.', skillsFailed: 'Không tải được kỹ năng của bạn.',
 };
@@ -222,7 +236,7 @@ const ko: MeCopy = {
   storedNotRead: '지금: 나를 위해 보관 중이며, 요약이 꺼져 있어 코치는 읽지 않아요.',
   offConfirm: '지금 {n}을(를) 찾았어요. 확인하면 그 시점에 저장된 모든 항목이 삭제되며 되돌릴 수 없어요.', offSummaries: '요약 {n}개', offConversations: '대화 {n}개',
   offDo: '삭제하고 끄기', offKeep: '켜 두기',
-  settings: '설정', more: '도움말, 링크, 앱 정보',
+  settings: '설정', more: '도움말, 링크, 앱 정보', adminReadings: '관리자 읽기',
   counting: '삭제될 항목을 확인하는 중…', countFailed: '삭제될 항목을 확인하지 못해 아무것도 바꾸지 않았어요.', deleting: '삭제하는 중…', offFailed: '끄지 못했어요. 스위치는 지금 저장된 상태를 보여 줘요.', atLeast: '최소 {n}', andSelf: ' 그리고 «나는 ~이 되어 가요» 문장', saveFailed: '변경을 저장하지 못했어요. 스위치는 지금 저장된 상태를 보여 줘요.', loadFailed: '개인정보 설정을 불러오지 못했어요. 바뀐 건 없어요 — 다시 시도해 주세요.', retry: '다시 시도',
   countsFailed: '저장된 항목을 세지 못했어요.', skillsFailed: '기술 목록을 불러오지 못했어요.',
 };
@@ -240,7 +254,7 @@ const zh: MeCopy = {
   storedNotRead: '目前：为你保存，但教练不读取，因为摘要已关闭。',
   offConfirm: '目前找到 {n}。确认后，将删除执行时保存的全部内容，且无法撤销。', offSummaries: '{n} 条摘要', offConversations: '{n} 次对话',
   offDo: '删除并关闭', offKeep: '保持开启',
-  settings: '设置', more: '帮助、链接与关于',
+  settings: '设置', more: '帮助、链接与关于', adminReadings: '管理员读数',
   counting: '正在核对将删除的内容…', countFailed: '无法核对将删除的内容，所以没有做任何更改。', deleting: '正在删除…', offFailed: '无法关闭。开关显示的是当前已保存的状态。', atLeast: '至少 {n}', andSelf: ' 以及你的「我正在成为……」这句话', saveFailed: '无法保存这项更改。开关显示的是当前已保存的状态。', loadFailed: '无法加载你的隐私设置。没有任何更改——请重试。', retry: '重试',
   countsFailed: '无法统计已保存的内容。', skillsFailed: '无法加载你的技能。',
 };

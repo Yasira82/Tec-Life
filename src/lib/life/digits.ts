@@ -13,3 +13,14 @@ export function localDigits(locale: Locale, v: string | number): string {
   if (locale !== 'ar') return s;
   return s.replace(/(\d)\.(?=\d)/g, '$1٫').replace(/\d/g, (d) => AR_DIGITS[Number(d)]!);
 }
+
+/**
+ * Fixed copy that also names codes — «M6», «(D5)» — in the screen's digits: a number is changed only
+ * when it does not belong to a code (a run of digits right after a Latin letter is left as written).
+ * No lookbehind: a regex with one is a SyntaxError where it is not supported (Safari before 16.4), and
+ * that error stops the whole module, not just this function. A code is matched first and returned as is.
+ */
+export function localDigitsInCopy(locale: Locale, s: string): string {
+  if (locale !== 'ar') return s;
+  return s.replace(/[A-Za-z]\d+|\d+(?:\.\d+)?/g, (t) => (/^\d/.test(t) ? localDigits(locale, t) : t));
+}

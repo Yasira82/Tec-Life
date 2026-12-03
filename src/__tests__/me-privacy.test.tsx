@@ -299,12 +299,10 @@ describe('MePrivacy — loading and saving', () => {
     await waitFor(() => expect(puts()).toEqual([{ JOURNEY: true }, { SKILLS: true }]));
   });
 
-  it('delete my Life data: two taps, the existing route', async () => {
+  it('delete my Life data is no longer here: it is its own card at the end of Me (MeDeleteCard)', async () => {
     render(<MePrivacy />);
     await screen.findByRole('switch', { name: m.keepJourney });
-    fireEvent.click(screen.getByRole('button', { name: p.delete }));
-    expect(calls.some((c) => c.url === '/api/bff/life/data')).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: p.confirm }));
-    await waitFor(() => expect(calls.find((c) => c.url === '/api/bff/life/data')?.method).toBe('DELETE'));
+    expect(screen.queryByRole('button', { name: p.delete })).toBeNull();
+    expect(screen.queryByText(p.deleteTitle)).toBeNull();
   });
 });

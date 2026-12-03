@@ -9,17 +9,17 @@
 //   What TEC AI may read the per-kind switches, the provider note, the live intent window.
 //   Reminder             CHECKIN.
 //
-// Then «delete my Life data», two taps, exactly as before.
+// «Delete my Life data» is its own card at the end of Me (MeDeleteCard.tsx, owner review of 3 Dec 2026).
 //
 // Turning a keep switch off (owner review of #132): the confirmation counts first and cannot be
 // confirmed until the count is known; a count that cannot be read says so, with a retry, and offers
 // nothing to delete. While the server works the confirmation stays, and it closes only on success.
 // A refusal stays on screen, and the switch shows what the server says is stored. Any other switch
 // that fails to save says so too; settings that cannot be loaded say so instead of vanishing.
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { C, errorA, goldA } from '@/lib-client/palette';
 import { useTranslation } from '@/lib/i18n';
-import { useConsent, useIntent, purgeLifeData, type LifeDataCategory } from '@/lib-client/life/useLife';
+import { useConsent, useIntent, type LifeDataCategory } from '@/lib-client/life/useLife';
 import { readJourney, readSelf } from '@/lib-client/life/journey';
 import { listConversations } from '@/lib-client/life/conversations';
 import { meCopy } from '@/lib/life/me-copy';
@@ -48,8 +48,6 @@ export function MePrivacy({ onDeleted }: { onDeleted?: (cat: 'JOURNEY' | 'CONVER
   const intent = useIntent();
   const [off, setOff] = useState<Off | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
-  const [purgeArmed, setPurgeArmed] = useState(false);
-  const [purge, setPurge] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle');
 
   // How much a keep switch would delete — read when the person asks to turn it off, and again on retry.
   // Only the NEWEST count may fill the confirmation (owner review of edcf9a1). Each count takes a
@@ -66,13 +64,6 @@ export function MePrivacy({ onDeleted }: { onDeleted?: (cat: 'JOURNEY' | 'CONVER
     setOff((o) => (o && o.cat === cat && o.phase === 'counting' ? (c ? { cat, phase: 'ready', count: c } : { cat, phase: 'countFailed' }) : o));
   }, []);
   const closeOff = () => { countAsked.current++; setOff(null); };
-
-  // The second tap of «delete my data» disarms itself, as on the current screen.
-  useEffect(() => {
-    if (!purgeArmed) return;
-    const id = setTimeout(() => setPurgeArmed(false), 6000);
-    return () => clearTimeout(id);
-  }, [purgeArmed]);
 
   const LABEL: Record<string, string> = {
     GOALS: p.goals, SKILLS: p.skills, PREFERENCES: p.preferences, ACTIVITY: p.activity, TRAJECTORY: p.trajectory,
@@ -101,13 +92,6 @@ export function MePrivacy({ onDeleted }: { onDeleted?: (cat: 'JOURNEY' | 'CONVER
     // Closed only on success. On a refusal it stays, says so, and the switch shows the server's truth.
     setOff(ok ? null : { cat, phase: 'failed', count: c });
     if (ok && (cat === 'JOURNEY' || cat === 'CONVERSATIONS')) onDeleted?.(cat);
-  };
-
-  const removeAll = async () => {
-    if (!purgeArmed) { setPurgeArmed(true); return; }
-    setPurgeArmed(false); setPurge('busy');
-    try { await purgeLifeData(); setPurge('done'); setTimeout(() => window.location.reload(), 900); }
-    catch { setPurge('failed'); }
   };
 
   const row = (c: LifeDataCategory, desc?: string, extra?: ReactNode) => (
@@ -193,18 +177,6 @@ export function MePrivacy({ onDeleted }: { onDeleted?: (cat: 'JOURNEY' | 'CONVER
           <div style={{ ...group, borderTop: `1px solid ${C.border}`, marginTop: 6 }}>{m.gReminder}</div>
           {reminder.map((c) => row(c.category, p.checkinDesc))}
         </>)}
-      </div>
-
-      <div style={{ ...card, padding: 16 }}>
-        <div style={{ fontSize: 15, fontWeight: 700, color: C.error }}>{p.deleteTitle}</div>
-        <p style={{ fontSize: 12.5, color: C.subtext, margin: '6px 0 12px', lineHeight: 1.6 }}>{p.deleteDesc}</p>
-        <button type="button" onClick={() => void removeAll()} disabled={purge === 'busy' || purge === 'done'} style={{
-          width: '100%', minHeight: 48, borderRadius: 12, cursor: 'pointer', fontSize: 14, fontWeight: 800, color: C.error,
-          background: purgeArmed ? errorA(0.16) : errorA(0.06), border: `1px solid ${errorA(purgeArmed ? 0.55 : 0.28)}`,
-        }}>
-          {purge === 'busy' ? p.deleting : purge === 'done' ? p.deleted : purgeArmed ? p.confirm : p.delete}
-        </button>
-        {purge === 'failed' && <p role="alert" style={{ fontSize: 12.5, color: C.error, margin: '10px 0 0' }}>{p.failed}</p>}
       </div>
     </section>
   );

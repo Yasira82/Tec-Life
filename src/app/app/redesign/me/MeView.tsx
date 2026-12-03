@@ -30,9 +30,6 @@ import { uiCopy } from '@/lib/life/ui-copy';
 import { Becoming } from '../../components/Becoming';
 import { Skills, SKILL_LEVEL_KEYS } from '../../components/Skills';
 import { LifePro } from '../../components/LifePro';
-import { SessionReading } from '../../components/SessionReading';
-import { OutcomesReading } from '../../components/OutcomesReading';
-import { StepDaysReading } from '../../components/StepDaysReading';
 import { InviteCard } from '@/components/referral/InviteCard';
 import { FeedbackCard } from '@/components/feedback/FeedbackCard';
 import { SocialLinks } from '@/components/social/SocialLinks';
@@ -41,7 +38,10 @@ import { MePrivacy } from './MePrivacy';
 import { MeBudget } from './MeBudget';
 import { MeWords } from './MeWords';
 import { MePatterns } from './MePatterns';
+import { MeDeleteCard } from './MeDeleteCard';
+import { AdminReadings } from './AdminReadings';
 import { localDigits } from '@/lib/life/digits';
+import { pluralPhrase, type PluralForms } from '@/lib/life/plural';
 import { Fold } from '../Fold';
 
 type Counts = { state: 'loading' } | { state: 'failed' } | { state: 'ok'; s: number; sAtLeast: boolean; c: number; cAtLeast: boolean };
@@ -93,6 +93,15 @@ export function MeView({ isPro, daysRemaining, onOpenJourney }: { isPro: boolean
   // The skills editor in the sheet keeps its own list; this one is read again when the sheet closes.
   const closeSkills = () => { setSkillsOpen(false); reloadSkills(); };
   const countText = (n: number, atLeast: boolean) => (atLeast ? fill(m.atLeast, { n }, locale) : localDigits(locale, n));
+  // Where the language has its plural forms, each count is a whole phrase (number + noun) and «at least»
+  // wraps the phrase: «٥٠٠ ملخص على الأقل», «at least 500 summaries».
+  const countPhrase = (n: number, atLeast: boolean, forms: PluralForms) => {
+    const phrase = pluralPhrase(locale, n, forms);
+    return atLeast ? fill(m.atLeast, { n: phrase }) : phrase;
+  };
+  const countsLine = (c: { s: number; sAtLeast: boolean; c: number; cAtLeast: boolean }) => (m.countForms
+    ? fill(m.counts, { s: countPhrase(c.s, c.sAtLeast, m.countForms.s), c: countPhrase(c.c, c.cAtLeast, m.countForms.c) })
+    : fill(m.counts, { s: countText(c.s, c.sAtLeast), c: countText(c.c, c.cAtLeast) }));
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
@@ -154,7 +163,7 @@ export function MeView({ isPro, daysRemaining, onOpenJourney }: { isPro: boolean
             </div>
           ) : (
             <div data-testid="journey-counts" aria-busy={counts.state === 'loading'} style={{ fontSize: 13, color: C.subtext, marginTop: 2 }}>
-              {counts.state === 'ok' ? fill(m.counts, { s: countText(counts.s, counts.sAtLeast), c: countText(counts.c, counts.cAtLeast) }) : '…'}
+              {counts.state === 'ok' ? countsLine(counts) : '…'}
             </div>
           )}
         </div>
@@ -206,8 +215,8 @@ export function MeView({ isPro, daysRemaining, onOpenJourney }: { isPro: boolean
         </div>
       </section>
 
-      {/* Admin-only readings: each renders nothing for anyone else. */}
-      <div data-reused="admin-readings"><SessionReading /><OutcomesReading /><StepDaysReading /></div>
+      {/* Admin-only readings, folded: the section draws nothing until the service lets one of them show. */}
+      <AdminReadings />
 
       {/* Help, links, about, invite — folded, as reference material */}
       <Fold testId="me-more" label={m.more} labelStyle={{ fontSize: 15, fontWeight: 700 }}>
@@ -223,6 +232,9 @@ export function MeView({ isPro, daysRemaining, onOpenJourney }: { isPro: boolean
           <InviteCard />
         </div>
       </Fold>
+
+      {/* The one step that cannot be undone: last, just above «Log out». */}
+      <MeDeleteCard />
 
       {signedIn && (
         <button type="button" onClick={() => { void logout(); }} style={{ ...quiet, minHeight: 48, color: C.error, borderColor: C.error, fontWeight: 800 }}>{s.logout}</button>
