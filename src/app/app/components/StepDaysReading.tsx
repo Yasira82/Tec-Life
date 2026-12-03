@@ -47,14 +47,14 @@ export function parseStepDays(raw: unknown): Report | null {
 
 type View = { kind: 'none' } | { kind: 'busy' } | { kind: 'report'; report: Report };
 
-/** `onShown`: told once, after the reading — or its «deletion open» note, which only an admin gets — is on
- *  screen (AdminReadings.tsx). Any other refusal shows nothing and tells nothing. */
-export function StepDaysReading({ onShown }: { onShown?: () => void } = {}) {
+/** `onAvailable`: told once, after the reading — or its «deletion open» note, which only an admin gets — has
+ *  rendered: available, not necessarily visible (AdminReadings.tsx). Any other refusal renders and tells nothing. */
+export function StepDaysReading({ onAvailable }: { onAvailable?: () => void } = {}) {
   const { locale } = useTranslation();
   const s = stepDaysCopy(locale);
   const [view, setView] = useState<View>({ kind: 'none' });
   const told = useRef(false);
-  useEffect(() => { if (view.kind !== 'none' && !told.current) { told.current = true; onShown?.(); } }, [view, onShown]);
+  useEffect(() => { if (view.kind !== 'none' && !told.current) { told.current = true; onAvailable?.(); } }, [view, onAvailable]);
   const d = (t: string) => localDigitsInCopy(locale, t);
 
   useEffect(() => {

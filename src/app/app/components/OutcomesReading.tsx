@@ -22,13 +22,14 @@ interface Report {
   came_back_after_a_week: N;
 }
 
-/** `onShown`: told once, after the reading is on screen (AdminReadings.tsx). */
-export function OutcomesReading({ onShown }: { onShown?: () => void } = {}) {
+/** `onAvailable`: told once, after the service answered with a reading and it has rendered — available,
+ *  not necessarily visible (it may sit inside the closed fold; AdminReadings.tsx). */
+export function OutcomesReading({ onAvailable }: { onAvailable?: () => void } = {}) {
   const { locale } = useTranslation();
   const o = outcomesCopy(locale);
   const [report, setReport] = useState<Report | null>(null);
   const told = useRef(false);
-  useEffect(() => { if (report && !told.current) { told.current = true; onShown?.(); } }, [report, onShown]);
+  useEffect(() => { if (report && !told.current) { told.current = true; onAvailable?.(); } }, [report, onAvailable]);
 
   useEffect(() => {
     let live = true;

@@ -1,7 +1,7 @@
 /**
  * The owner's three readings, folded in one section (owner review of 3 Dec 2026). The service decides who sees
- * them (403 to anyone not an admin); the section draws nothing — not even its heading — until one reading is on
- * screen; the 503 «deletion open» counts as on screen (only an admin gets it), any other 503 does not. Three
+ * them (403 to anyone not an admin); the section draws nothing — not even its heading — until one reading is
+ * available (rendered, inside the still-closed fold); the 503 «deletion open» counts as on screen (only an admin gets it), any other 503 does not. Three
  * requests, no more. Closed by default; the button's aria-expanded and the region's `hidden` move together.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -50,6 +50,7 @@ describe('AdminReadings', () => {
     expect(toggle.textContent).toContain(m.adminReadings);
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(region.hidden).toBe(true);
+    expect(region.textContent).toContain('Does Life help');   // available: rendered, though not visible yet
     expect(toggle.getAttribute('aria-controls')).toBe(region.id);
     fireEvent.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
@@ -76,15 +77,15 @@ describe('AdminReadings', () => {
     expect((screen.getByTestId('admin-readings') as HTMLElement).hidden).toBe(true);
   });
 
-  it('onShown is told once, after the reading is on screen — not again on a re-render', async () => {
+  it('onAvailable is told once, after the reading has rendered — not again on a re-render, and while the fold is still closed', async () => {
     stub({ 'session-counts': DENY, outcomes: { status: 200, body: { success: true, data: outcomes } }, 'step-days-distribution': DENY });
-    const onShown = vi.fn();
-    const { rerender } = render(<OutcomesReading onShown={onShown} />);
-    await waitFor(() => expect(onShown).toHaveBeenCalledOnce());
+    const onAvailable = vi.fn();
+    const { rerender } = render(<OutcomesReading onAvailable={onAvailable} />);
+    await waitFor(() => expect(onAvailable).toHaveBeenCalledOnce());
     expect(screen.getByText(/6/)).toBeTruthy();
-    rerender(<OutcomesReading onShown={onShown} />);
-    rerender(<OutcomesReading onShown={() => onShown()} />);
+    rerender(<OutcomesReading onAvailable={onAvailable} />);
+    rerender(<OutcomesReading onAvailable={() => onAvailable()} />);
     await new Promise((r) => setTimeout(r, 20));
-    expect(onShown).toHaveBeenCalledOnce();
+    expect(onAvailable).toHaveBeenCalledOnce();
   });
 });

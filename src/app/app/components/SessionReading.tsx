@@ -26,14 +26,15 @@ interface Report {
 
 const pct = (v: number | null) => (v == null ? '—' : `${Math.round(v * 100)}%`);
 
-/** `onShown` is told once, after the reading is on screen — so «Admin readings» can draw its heading
- *  only for someone the service let read it (AdminReadings.tsx). */
-export function SessionReading({ onShown }: { onShown?: () => void } = {}) {
+/** `onAvailable` is told once, after the service answered with a reading and it has rendered — so «Admin
+ *  readings» can draw its heading only for someone the service let read it (AdminReadings.tsx). It says the
+ *  reading is AVAILABLE, not that it is visible: inside the closed fold it is rendered but `hidden`. */
+export function SessionReading({ onAvailable }: { onAvailable?: () => void } = {}) {
   const { locale } = useTranslation();
   const s = sessionCopy(locale);
   const [report, setReport] = useState<Report | null>(null);
   const told = useRef(false);
-  useEffect(() => { if (report && !told.current) { told.current = true; onShown?.(); } }, [report, onShown]);
+  useEffect(() => { if (report && !told.current) { told.current = true; onAvailable?.(); } }, [report, onAvailable]);
 
   useEffect(() => {
     let live = true;

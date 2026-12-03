@@ -18,6 +18,11 @@ describe('localDigitsInCopy — fixed copy that names codes', () => {
       .toBe('نقطة مراجعة الأنماط (D5): ٥ أشخاص لكلٍّ منهم ١٠ أيام خلال ٣٠ يومًا.');
     expect(localDigitsInCopy('ar', 'M6 · أقل من 5')).toBe('M6 · أقل من ٥');
     expect(localDigitsInCopy('ar', 'أجابوا في 1–4 من الأيام')).toBe('أجابوا في ١–٤ من الأيام');
+    expect(localDigitsInCopy('ar', 'M66 · 2.5 · D5x 7')).toBe('M66 · ٢٫٥ · D5x ٧');
+  });
+  it('uses no lookbehind (a SyntaxError on Safari before 16.4 stops the whole module)', async () => {
+    const { readFileSync } = await import('node:fs');
+    expect(readFileSync('src/lib/life/digits.ts', 'utf8')).not.toMatch(/\(\?<[!=]/);
   });
   it('every other language: unchanged', () => {
     expect(localDigitsInCopy('en', 'Review point (D5): 5 people')).toBe('Review point (D5): 5 people');
