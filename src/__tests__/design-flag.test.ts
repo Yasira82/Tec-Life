@@ -11,7 +11,7 @@ const SECRET = 'test-secret-for-the-design-switch-only';
 const enc = new TextEncoder().encode(SECRET);
 const token = (claims: Record<string, unknown>, exp = '1h', secret = enc) =>
   new SignJWT(claims).setProtectedHeader({ alg: 'HS256' }).setIssuedAt().setExpirationTime(exp).sign(secret);
-const on = (users: string[]) => ({ enabled: true, users: new Set(users) });
+const on = (users: string[], everyone = false) => ({ enabled: true, users: new Set(users), everyone });
 
 describe('decideDesign', () => {
   it('gives the redesign to a verified name on the list', async () => {
@@ -31,7 +31,7 @@ describe('decideDesign', () => {
 
   it('rollback: switch off sends even a listed name back to the current design', async () => {
     const t = await token({ pi_username: 'sara' });
-    expect(await decideDesign(t, { enabled: false, users: new Set(['sara']) }, SECRET))
+    expect(await decideDesign(t, { enabled: false, users: new Set(['sara']), everyone: false }, SECRET))
       .toEqual({ design: 'legacy', reason: 'switch_off' });
   });
 
@@ -80,7 +80,7 @@ describe('parseConfig', () => {
   ])('rejects %j', (raw) => { expect(parseConfig(raw)).toBeNull(); });
 
   it('accepts the documented shape', () => {
-    expect(parseConfig({ enabled: true, users: ['a', ' B '] })).toEqual({ enabled: true, users: new Set(['a', 'b']) });
+    expect(parseConfig({ enabled: true, users: ['a', ' B '] })).toEqual({ enabled: true, users: new Set(['a', 'b']), everyone: false });
   });
 });
 
@@ -99,7 +99,7 @@ describe('readRedesignConfig', () => {
   it('Edge Config path reads the one item, without caching', async () => {
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ enabled: true, users: ['sara'] }), { status: 200 }));
     const cfg = await readRedesignConfig({ EDGE_CONFIG: EDGE } as unknown as NodeJS.ProcessEnv, fetchImpl as unknown as typeof fetch);
-    expect(cfg).toEqual({ enabled: true, users: new Set(['sara']) });
+    expect(cfg).toEqual({ enabled: true, users: new Set(['sara']), everyone: false });
     expect(fetchImpl).toHaveBeenCalledWith(
       'https://edge-config.vercel.com/ecfg_abc123/item/life_redesign?token=tok-1',
       expect.objectContaining({ cache: 'no-store' }),
@@ -150,3 +150,83 @@ describe('resolveDesign', () => {
     await expect(resolveDesign('x', env, fetchImpl)).resolves.toEqual({ design: 'legacy', reason: 'no_config' });
   });
 });
+
+/**
+ * `everyone` (owner, 3 Dec 2026; docs/REDESIGN_ROLLOUT_DESIGN.md §2): every SIGNED-IN person gets the redesign.
+ * The token is verified first, the switch still wins, the list still wins first, and any value that is not exactly
+ * a boolean (Edge Config) or exactly "true" / "false" (env) is no config at all — the old design for everyone.
+ */
+describe('everyone', () => {
+  it('gives the redesign to any verified person', async () => {
+    expect(await decideDesign(await token({ pi_username: 'mona' }), on(['sara'], true), SECRET))
+      .toEqual({ design: 'new', reason: 'everyone' });
+  });
+
+  it('a name on the list is still reported as on the list', async () => {
+    expect(await decideDesign(await token({ pi_username: 'sara' }), on(['sara'], true), SECRET))
+      .toEqual({ design: 'new', reason: 'on_list' });
+  });
+
+  it('never reaches an anonymous visitor or an unverifiable token', async () => {
+    const cfg = on([], true);
+    expect(await decideDesign(undefined, cfg, SECRET)).toEqual({ design: 'legacy', reason: 'no_token' });
+    expect(await decideDesign('not-a-jwt', cfg, SECRET)).toEqual({ design: 'legacy', reason: 'bad_token' });
+    expect(await decideDesign(await token({ pi_username: 'mona' }, '1h', new TextEncoder().encode('another-key')), cfg, SECRET))
+      .toEqual({ design: 'legacy', reason: 'bad_token' });
+    expect(await decideDesign(await token({ pi_username: 'mona' }), cfg, undefined)).toEqual({ design: 'legacy', reason: 'no_secret' });
+    expect(await decideDesign(await token({ sub: 'u1' }), cfg, SECRET)).toEqual({ design: 'legacy', reason: 'bad_token' });
+  });
+
+  it('the switch off wins over everyone', async () => {
+    expect(await decideDesign(await token({ pi_username: 'mona' }), { enabled: false, users: new Set<string>(), everyone: true }, SECRET))
+      .toEqual({ design: 'legacy', reason: 'switch_off' });
+  });
+
+  it('everyone off behaves exactly as before', async () => {
+    expect(await decideDesign(await token({ pi_username: 'mona' }), on(['sara'], false), SECRET))
+      .toEqual({ design: 'legacy', reason: 'not_on_list' });
+  });
+
+  it.each([['true'], [1], ['yes'], [null], [{}]])('Edge Config: everyone %j is not a config', (everyone) => {
+    expect(parseConfig({ enabled: true, users: [], everyone })).toBeNull();
+  });
+
+  it('Edge Config: true / false / absent', () => {
+    expect(parseConfig({ enabled: true, users: [], everyone: true })?.everyone).toBe(true);
+    expect(parseConfig({ enabled: true, users: [], everyone: false })?.everyone).toBe(false);
+    expect(parseConfig({ enabled: true, users: [] })?.everyone).toBe(false);
+  });
+
+  const env = (everyone?: string) => ({
+    JWT_SECRET: SECRET, LIFE_REDESIGN_ENABLED: 'true', LIFE_REDESIGN_USERS: 'sara',
+    ...(everyone === undefined ? {} : { LIFE_REDESIGN_EVERYONE: everyone }),
+  }) as unknown as NodeJS.ProcessEnv;
+
+  it('env: "true" opens it to every signed-in person; "false" and unset change nothing', async () => {
+    const mona = await token({ pi_username: 'mona' });
+    const sara = await token({ pi_username: 'sara' });
+    expect(await resolveDesign(mona, env('true'))).toEqual({ design: 'new', reason: 'everyone' });
+    for (const v of ['false', undefined]) {
+      expect((await resolveDesign(mona, env(v))).design).toBe('legacy');
+      expect((await resolveDesign(sara, env(v))).design).toBe('new');
+    }
+  });
+
+  it.each([['TRUE'], ['True'], [' true'], ['yes'], ['1'], ['']])(
+    'env: everyone %j is a typo — the old design for everyone, the listed names included', async (v) => {
+      expect(await readRedesignConfig(env(v))).toBeNull();
+      expect(await resolveDesign(await token({ pi_username: 'sara' }), env(v))).toEqual({ design: 'legacy', reason: 'no_config' });
+    });
+
+  it('env: everyone alone, with the switch unset, is the switch off', async () => {
+    const e = { JWT_SECRET: SECRET, LIFE_REDESIGN_EVERYONE: 'true' } as unknown as NodeJS.ProcessEnv;
+    expect(await resolveDesign(await token({ pi_username: 'mona' }), e)).toEqual({ design: 'legacy', reason: 'switch_off' });
+  });
+
+  it('rollback on the env path: the deployment from before the switch has no LIFE_REDESIGN_EVERYONE', async () => {
+    const mona = await token({ pi_username: 'mona' });
+    expect((await resolveDesign(mona, env('true'))).design).toBe('new');
+    expect((await resolveDesign(mona, env())).design).toBe('legacy');
+  });
+});
+
