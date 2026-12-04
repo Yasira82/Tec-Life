@@ -1,13 +1,14 @@
-# The redesign for everyone, «Insights», Activity removed — design (rev. 2, 4 Dec 2026) — **Draft**
+# The redesign for everyone, «Lens», Activity removed — design (rev. 3, 4 Dec 2026) — **Draft**
 
 **Status: Draft, for review.** Nothing here is approved. Code, merge, deploy and switching the redesign on for
 everyone each need their own approval.
 
-**Rev. 2 records the owner's decisions:**
+**Rev. 3 records the owner's decisions:**
 - **3 Dec:** the redesign reaches **everyone at once**, not in stages.
-- **4 Dec:** **Activity is dropped** from Life — not moved into Insights.
+- **4 Dec:** **Activity is dropped** from Life — not moved into the section.
+- **4 Dec:** «My mirror» is renamed **«عدسة» / «Lens»**, not «Insights». The names were compared against the section's six tasks (§4).
 
-Rev. 1 proposed staged percentages and moving Activity; both are withdrawn.
+Rev. 1 proposed staged percentages and moving Activity, and rev. 2 used «Insights»; all three are withdrawn.
 
 **Why.** The four-tab redesign (`NewApp`) is on `main` and in production, but it is switched on for **the owner only**
 (`src/lib/server/design-flag.ts`; KB C-02 row 37). Everyone else still sees the current design (`app/app/page.tsx`).
@@ -34,7 +35,7 @@ design. This document opens the new one; it does **not** remove the old one.
 | # | Change | Layer |
 |---|---|---|
 | R1 | `design-flag.ts`: an **everyone** mode next to the name list | server (the `/app` layout) |
-| R2 | «My mirror» is renamed **Insights** (the owner's choice, 3 Dec) | copy, 12 languages |
+| R2 | «My mirror» is renamed **«عدسة» / «Lens»** (the owner's choice, 4 Dec) | copy, 12 languages |
 | R3 | **Activity** is not carried into the redesign (the owner's decision, 4 Dec) | none in code — §3 |
 
 No backend change, no API change and no new route. The old design is untouched and stays the fallback.
@@ -93,7 +94,7 @@ own-scope): payments, orders, joining, identity, Epic, Zone and Connection miles
 - Removing the slice is **not** a deletion of data: Life never stored these events (C-106 §4 — Life presents them,
   Analytics owns them).
 
-## 4. R2 — «My mirror» → «Insights»
+## 4. R2 — «My mirror» → «عدسة» / «Lens»
 
 **The tab label and every user-visible mention** change in the 12 languages. Internal names (`mirror` keys,
 `MirrorView`, test ids) are **not** renamed: that would be churn with no user effect.
@@ -104,29 +105,43 @@ own-scope): payments, orders, joining, identity, Epic, Zone and Connection miles
 - `cashflow-copy`, `memory-copy`, `mirror-copy`, `words-copy`: shown strings only, not comments;
 - `e2e/redesign.spec.ts` and the unit tests that assert the label.
 
+**Why «Lens».**
+- The section's six tasks are: what happened (numbers), money (the month's cash flow), Life Memory (the person's own
+  words), patterns in your days, what you learned, and what's next.
+- «Lens» covers the most of them (4 fully, 2 in part).
+- It is an ordinary Arabic word in an Arabic tab bar.
+- It promises only what the section does: seeing more clearly what the person allowed.
+
+**Rejected names, and why:**
+- «رؤى» / Insights collides with «رؤيتك» (the vision) in My goals.
+- PRISM's Arabic word «منشور» also means a social-media post.
+- VAULT reads as a funds vault in Pi.
+- TRACE / LIFTRACE read as tracking.
+- Anything that suggests a «black box» that records everything contradicts Life's consent model.
+
 **Labels proposed for review:**
 
 | Language | Label |
 |---|---|
-| ar | رؤى |
-| en | Insights |
-| es | Perspectivas |
-| fr | Aperçus |
-| pt | Insights |
-| tr | İçgörüler |
-| ru | Инсайты |
-| hi | अंतर्दृष्टि |
-| id | Wawasan |
-| vi | Góc nhìn |
-| ko | 인사이트 |
-| zh | 洞察 |
+| ar | عدسة |
+| en | Lens |
+| es | Lente |
+| fr | Loupe |
+| pt | Lente |
+| tr | Mercek |
+| ru | Линза |
+| hi | लेंस |
+| id | Lensa |
+| vi | Lăng kính |
+| ko | 렌즈 |
+| zh | 透镜 |
 
-**Open for the owner:** Arabic «رؤى», or the Latin word «Insights» on the Arabic screen. The recommendation is «رؤى»:
-the tab bar is Arabic, and a Latin word in it breaks the line's direction.
+The tab carries the short word. The section's heading may read **«Life Lens»** in English. In Arabic it reads
+«عدسة» alone: a Latin brand in an Arabic heading breaks the line's direction.
 
 ## 5. Order and PRs
 
-1. **PR 1 — R2** (frontend only, plus the `CLAUDE.md` line for R3). It reaches only the owner while the switch is on
+1. **PR 1 — R2, «عدسة» / «Lens»** (frontend only, plus the `CLAUDE.md` line for R3). It reaches only the owner while the switch is on
    for the owner alone. It is verified on the owner's phone first.
 2. **PR 2 — R1** (the flag). With the config unchanged, it changes nothing for anyone.
 3. **Before the switch:** one person with an **iPhone** opens Life in Pi Browser on the owner's account. It is a
@@ -143,4 +158,3 @@ Checks do not start while the account is locked for billing; the PR says so.
 
 - **Is `EDGE_CONFIG` set on Vercel's `tec-life` project?** A screenshot of Settings → Environment Variables with
   **names only, no values** is enough. Without Edge Config, a rollback needs a redeploy.
-- **The Arabic label:** «رؤى» or «Insights» (§4).
