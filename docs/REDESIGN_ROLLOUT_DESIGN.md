@@ -1,4 +1,4 @@
-# The redesign for everyone, «Lens», Activity removed — design (rev. 3, 4 Dec 2026) — **Draft**
+# The redesign for everyone, «Lens», Activity removed — design (rev. 4, 4 Dec 2026) — **Draft**
 
 **Status: Draft, for review.** Nothing here is approved. Code, merge, deploy and switching the redesign on for
 everyone each need their own approval.
@@ -7,6 +7,8 @@ everyone each need their own approval.
 - **3 Dec:** the redesign reaches **everyone at once**, not in stages.
 - **4 Dec:** **Activity is dropped** from Life — not moved into the section.
 - **4 Dec:** «My mirror» is renamed **«عدسة» / «Lens»**, not «Insights». The names were compared against the section's six tasks (§4).
+  The section's function is unchanged; turning it into a complete record is a separate subject.
+- **4 Dec:** **no Edge Config.** The switch stays on env vars, and the rollback is Vercel's instant rollback (§2).
 
 Rev. 1 proposed staged percentages and moving Activity, and rev. 2 used «Insights»; all three are withdrawn.
 
@@ -46,7 +48,15 @@ No backend change, no API change and no new route. The old design is untouched a
 the old design (P6). Without `EDGE_CONFIG` the config comes from the env vars `LIFE_REDESIGN_ENABLED` /
 `LIFE_REDESIGN_USERS`.
 
-**Proposed config** (Edge Config item `life_redesign`, or env `LIFE_REDESIGN_EVERYONE`):
+**Where the config lives — checked 4 Dec.**
+- The owner's screenshots of Vercel → `tec-life` → Settings → Environment Variables show `LIFE_REDESIGN_ENABLED`
+  (`true`) and `LIFE_REDESIGN_USERS` (the owner), on Production, both of type Config.
+- A search for «EDGE» finds nothing: **`EDGE_CONFIG` is not set.** The switch therefore reads the env vars.
+- **Owner's decision (4 Dec):** no Edge Config is added. `everyone` is the env var `LIFE_REDESIGN_EVERYONE`.
+
+The code still reads Edge Config when `EDGE_CONFIG` is set, so both shapes stay supported:
+
+**Proposed config** (env `LIFE_REDESIGN_EVERYONE`, or the Edge Config item `life_redesign` if one is ever added):
 
 ```json
 { "enabled": true, "users": ["name"], "everyone": true }
@@ -63,11 +73,17 @@ the old design (P6). Without `EDGE_CONFIG` the config comes from the env vars `L
 - **Parsing is strict.** `everyone` must be a boolean. Any other value makes the whole config invalid, which gives
   everyone the old design. An absent field means `false`, so today's config keeps working unchanged.
 - **Reason** (logged, never shown, never a name): add `everyone`.
-- **Rollback:**
-  - With Edge Config, set `everyone: false`. It takes effect on the next page load, with no deploy.
-  - With env vars, the change needs a redeploy. Vercel's instant rollback is the faster path, but it brings back the
-    whole previous deployment. **Whether `EDGE_CONFIG` is set in production is not known** — the owner checks it
-    (§6).
+- **Turning it on (env):** set `LIFE_REDESIGN_EVERYONE=true` on Production, then **Redeploy**. A Vercel function
+  reads its env as it was when it was deployed, so a change does nothing until a new deployment.
+- **Rollback (env) — Vercel's Instant Rollback** to the last production deployment from before the switch:
+  - it needs no build;
+  - that deployment carries the env from before, so everyone is back on the old design at once;
+  - **its cost:** it also brings back that deployment's code.
+- **The condition that keeps the rollback clean:** **nothing else is merged to Tec-Life's `main` in the days after the
+  switch.** Then the deployment from before the switch differs only in the switch, and rolling back undoes the switch
+  alone.
+- **A slower, code-neutral rollback:** remove `LIFE_REDESIGN_EVERYONE` (or set it to `false`) and redeploy.
+- With Edge Config (not set today), the rollback would be `everyone: false`, effective on the next page load.
 
 **Tests:**
 - the parse table: `true`, `false`, absent, a string, a number;
@@ -146,15 +162,17 @@ The tab carries the short word. The section's heading may read **«Life Lens»**
 2. **PR 2 — R1** (the flag). With the config unchanged, it changes nothing for anyone.
 3. **Before the switch:** one person with an **iPhone** opens Life in Pi Browser on the owner's account. It is a
    minute's check, and it removes the largest untested risk.
-4. **The switch:** `everyone: true`, by the owner's decision. Then:
-   - Vercel runtime errors are read;
-   - the owner's readings are watched over the following days;
-   - the old design stays as the rollback.
+4. **The switch,** by the owner's decision:
+   - Note the id of the production deployment **before** the switch. It is the rollback target.
+   - Set `LIFE_REDESIGN_EVERYONE=true` on Production, then Redeploy.
+   - Confirm the new deployment is READY, then read Vercel's runtime errors.
+   - Watch the owner's readings over the following days.
+   - **No other merge to `main` in that window** (§2), and the old design stays as the fallback.
 
 **Gates for each PR:** typecheck, lint, vitest, build and Playwright with the e2e workflow's env, all locally. GitHub
 Checks do not start while the account is locked for billing; the PR says so.
 
-## 6. Needed from the owner before R1
+## 6. Settled with the owner
 
-- **Is `EDGE_CONFIG` set on Vercel's `tec-life` project?** A screenshot of Settings → Environment Variables with
-  **names only, no values** is enough. Without Edge Config, a rollback needs a redeploy.
+- **`EDGE_CONFIG`:** not set (checked 4 Dec). Env vars with Instant Rollback, by the owner's decision (§2).
+- **Before the switch:** the iPhone check (§5), and the owner's go-ahead for the switch itself.
