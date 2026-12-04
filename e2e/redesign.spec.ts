@@ -74,7 +74,7 @@ test.describe('the redesign switch', () => {
     await page.goto('/app');
     await expect(page.locator('main[data-design="new"]')).toBeVisible();
     const nav = page.getByRole('navigation').last();
-    for (const label of ['My goals', 'My mirror', 'Me']) {
+    for (const label of ['My goals', 'Lens', 'Me']) {
       await nav.getByRole('button', { name: label, exact: true }).click();
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(label);
       await expect(nav.getByRole('button', { name: label, exact: true })).toHaveAttribute('aria-current', 'page');
@@ -317,7 +317,7 @@ test.describe('the redesign switch', () => {
     // The progress read fails: only its own card says so, with a retry.
     await page.route('**/api/bff/life/trajectory**', (r) => r.fulfill({ status: 502, contentType: 'application/json', body: '{"error":"down"}' }));
     await page.goto('/app');
-    await page.getByRole('navigation').last().getByRole('button', { name: 'مرآتي', exact: true }).click();
+    await page.getByRole('navigation').last().getByRole('button', { name: 'عدسة', exact: true }).click();
     await expect(page.getByTestId('mirror-progress').getByRole('alert')).toBeVisible();
     await expect(page.getByTestId('stat-summaries')).toContainText('١');
     await expect(page.getByTestId('stat-step-days')).toContainText('١');
@@ -516,10 +516,10 @@ test.describe('the redesign switch', () => {
     await page.goto('/app');
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
     const nav = page.getByRole('navigation').last();
-    for (const label of ['اليوم', 'أهدافي', 'مرآتي', 'أنا']) await expect(nav.getByRole('button', { name: label, exact: true })).toBeVisible();
+    for (const label of ['اليوم', 'أهدافي', 'عدسة', 'أنا']) await expect(nav.getByRole('button', { name: label, exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /تحدّث مع مدربك/ })).toBeVisible();
-    await nav.getByRole('button', { name: 'مرآتي', exact: true }).click();
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('مرآتي');
+    await nav.getByRole('button', { name: 'عدسة', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('عدسة');
   });
 
   test('English: left to right', async ({ context, page }) => {
@@ -575,7 +575,7 @@ test.describe('the redesign switch', () => {
     let reads = 0;
     await page.route('**/api/bff/life/cashflow**', (r) => { reads += 1; return r.fulfill(ok(answer)); });
     await page.goto('/app');
-    await page.getByRole('navigation').last().getByRole('button', { name: 'مرآتي', exact: true }).click();
+    await page.getByRole('navigation').last().getByRole('button', { name: 'عدسة', exact: true }).click();
     await expect(page.getByTestId('mirror-money')).toHaveCount(0);           // Week: not shown
     expect(reads).toBe(0);
     await page.getByRole('button', { name: 'شهر', exact: true }).click();
@@ -628,7 +628,7 @@ test.describe('the redesign switch', () => {
     await page.route('**/api/bff/life/self', (r) => { reads.push('self'); return r.fulfill(ok({ keeping, statement: null, updated_at: null })); });
     await page.goto('/app');
     const nav = page.getByRole('navigation').last();
-    await nav.getByRole('button', { name: 'My mirror', exact: true }).click();
+    await nav.getByRole('button', { name: 'Lens', exact: true }).click();
     await expect(page.getByTestId('memory-item-helped')).toContainText('A walk right after lunch');
 
     // Delete it from My journey (Me › Open my journey), the way a person does.
@@ -641,7 +641,7 @@ test.describe('the redesign switch', () => {
     await expect(drawer.getByText('Phone at night')).toHaveCount(0);
     await page.keyboard.press('Escape');
 
-    await nav.getByRole('button', { name: 'My mirror', exact: true }).click();
+    await nav.getByRole('button', { name: 'Lens', exact: true }).click();
     await expect(page.getByTestId('mirror-memory')).toBeVisible();
     await expect(page.getByTestId('memory-item-helped')).toHaveCount(0);
     await expect(page.getByTestId('mirror-memory')).not.toContainText('A walk right after lunch');
@@ -652,7 +652,7 @@ test.describe('the redesign switch', () => {
     await expect(page.getByRole('button', { name: 'Open my journey' })).toBeVisible();
     await page.waitForLoadState('networkidle');
     reads.length = 0;                                   // count only what My mirror requests
-    await nav.getByRole('button', { name: 'My mirror', exact: true }).click();
+    await nav.getByRole('button', { name: 'Lens', exact: true }).click();
     await expect(page.getByTestId('memory-off')).toBeVisible();
     expect(reads).toEqual([]);
   });
@@ -681,7 +681,7 @@ test.describe('the redesign switch', () => {
 
     // Preliminary: the two counts, in Arabic digits, labelled «ملاحظة أولية», with the caution.
     await page.goto('/app');
-    await tab('مرآتي');
+    await tab('عدسة');
     const card = page.getByTestId('mirror-patterns');
     await expect(card).toHaveAttribute('data-state', 'preliminary');
     await expect(page.getByTestId('patterns-preliminary')).toHaveText('ملاحظة أولية');
@@ -698,14 +698,14 @@ test.describe('the redesign switch', () => {
 
     // Not enough: one quiet line, no number.
     days = { status: 200, body: { success: true, data: { ...full, summaries: [] } } };
-    await page.reload(); await tab('مرآتي');
+    await page.reload(); await tab('عدسة');
     await expect(page.getByTestId('mirror-patterns')).toHaveAttribute('data-state', 'not_enough');
     expect(await page.getByTestId('mirror-patterns').textContent()).not.toMatch(/[0-9٠-٩]/);
 
     // Off, and an unknown refusal: nothing at all.
     for (const body of [{ code: 'DISCOVERIES_OFF' }, { code: 'JOURNEY_OFF' }, { message: 'Forbidden' }]) {
       days = { status: 403, body };
-      await page.reload(); await tab('مرآتي');
+      await page.reload(); await tab('عدسة');
       await expect(page.getByTestId('mirror-memory')).toBeVisible();
       await page.waitForTimeout(300);
       await expect(page.getByTestId('mirror-patterns')).toHaveCount(0);
@@ -736,7 +736,7 @@ test.describe('the redesign switch', () => {
     await page.route('**/api/bff/life/goals', (r) => r.fulfill(ok({ goals: [{ id: 'g1', title: 'أقلّل السجاير', description: null, status: 'ACTIVE', target_date: null, target_amount: null, progress: 0, created_at: day(9), updated_at: day(9) }] })));
     await page.route('**/api/bff/life/self', (r) => r.fulfill(ok({ keeping: true, statement: 'أنا بقيت شخص بيتحكم في وقته', updated_at: day(5) })));
     await page.goto('/app');
-    await page.getByRole('navigation').last().getByRole('button', { name: 'مرآتي', exact: true }).click();
+    await page.getByRole('navigation').last().getByRole('button', { name: 'عدسة', exact: true }).click();
     const memory = page.getByTestId('mirror-memory');
     await expect(memory.getByRole('heading', { name: 'ذاكرة رحلتك' })).toBeVisible();
     const kinds = await memory.locator('[data-testid^="memory-item-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
