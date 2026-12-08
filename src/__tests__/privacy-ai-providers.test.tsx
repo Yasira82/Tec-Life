@@ -12,11 +12,22 @@ import PrivacyPage from '../app/privacy/page';
 const text = () => render(<PrivacyPage />).container.textContent ?? '';
 
 describe("the privacy page — Life's AI coach", () => {
-  it('names both providers that may write the reply', () => {
+  // Tec-Life #155 rev. 5 / KB #305 §5.1 (8 Dec 2026): the page described the «orchestra» (tec-core-backend #541 —
+  // still a Draft, not merged): OpenAI, a fallback to the other provider, danger only to Anthropic. The code in
+  // production (tec-ai-service life-talk/providers.ts) sends to ONE provider chosen by LIFE_TALK_PROVIDER, with no
+  // OpenAI and no fallback; production's attempt lines (7 Dec) show claude-haiku. The page says only that.
+  it('names the one provider that writes the reply, and no other', () => {
     const t = text();
     expect(t).toMatch(/Anthropic/);
     expect(t).toMatch(/Claude/);
-    expect(t).toMatch(/OpenAI/);
+    expect(t).not.toMatch(/OpenAI|GPT|Groq|Gemini/);
+  });
+
+  it('says the words are not sent to another provider when it cannot answer — no fallback, no danger routing', () => {
+    const t = text();
+    expect(t).toMatch(/not sent to another provider/i);
+    expect(t).not.toMatch(/sent to the other/i);
+    expect(t).not.toMatch(/sent only to Anthropic/i);
   });
 
   it('says what is sent, what is removed first, and that TEC keeps the conversation only if you choose', () => {
@@ -25,35 +36,25 @@ describe("the privacy page — Life's AI coach", () => {
     expect(t).toMatch(/not saved by TEC unless you choose to keep it/);
   });
 
-  it('says the providers do not train on it, and may keep it for a limited time — never "nothing is kept"', () => {
+  it("states Anthropic's training and retention terms with their exceptions — never «nothing is kept»", () => {
     const t = text();
-    expect(t).toMatch(/do not use .* to train their models/);
-    expect(t).toMatch(/up to 30 days/);
+    expect(t).toMatch(/does not use what is sent through its API to train its models/);
+    expect(t).toMatch(/within 30 days/);
+    expect(t).toMatch(/usage policy/i);
+    expect(t).toMatch(/comply with the law/i);
+    expect(t).toMatch(/safety and security/i);
     expect(t).not.toMatch(/never (kept|stored) by (the )?provider/i);
   });
 
-  // The orchestra (tec-core-backend #541, owner's review 22 Nov 2026): a reply that fails at one provider is asked of
-  // the other, so the words may reach both; a conversation in which Life recognises danger (orchestra.ts `dangerIn`, from words — it can miss) goes only to
-  // Anthropic; and there
-  // is no zero-data-retention agreement today — "unless one applies" must not read as "one applies".
-  it('says the words may reach the second provider when the first fails', () => {
-    expect(text()).toMatch(/if that provider cannot answer, the same message is sent to the other/i);
+  it('says TEC has no zero-data-retention agreement today', () => {
+    expect(text()).toMatch(/TEC has no zero-data-retention agreement with Anthropic today/);
   });
-  // Owner's review of #119: claim only what the code recognises (orchestra.ts dangerIn — words, not meaning), and say
-  // that the recognition can miss; never "any conversation about health".
-  it('names what goes only to Anthropic as what Life recognises, and says the recognition can miss', () => {
+
+  // The Console shows «Global routing»; where API inputs and outputs are STORED is not established (KB #305 §6 2a).
+  it('says a request may be processed in any region, and names no country of storage', () => {
     const t = text();
-    expect(t).toMatch(/When Life recognises .* it is sent only to Anthropic/i);
-    expect(t).toMatch(/chest pain/);
-    expect(t).toMatch(/from the words used, and it can miss/i);
-    expect(t).not.toMatch(/touches on danger, self-harm, abuse or health/i);
-  });
-  // ZDR depends on the provider's approval, its scope and its exceptions — never "would remove that".
-  it('says ZDR depends on approval, scope and exceptions, and that TEC has none today', () => {
-    const t = text();
-    expect(t).toMatch(/TEC has no zero-data-retention agreement with either provider today/);
-    expect(t).toMatch(/only if the provider approves it, and only within its scope and exceptions/i);
-    expect(t).not.toMatch(/would remove that/i);
+    expect(t).toMatch(/may process a request in any region/);
+    expect(t).not.toMatch(/stored in (the )?(United States|US|USA|America)/i);
   });
 });
 

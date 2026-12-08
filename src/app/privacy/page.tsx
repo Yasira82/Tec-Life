@@ -5,7 +5,7 @@ import { CONTACT_EMAIL } from '@/lib/contact';
 
 const APP     = 'TEC Life';
 const DOMAIN  = 'life.tecosystem.app';
-const UPDATED = '27 November 2026';
+const UPDATED = '8 December 2026';
 
 export const metadata: Metadata = {
   title:       `Privacy Policy — ${APP}`,
@@ -49,11 +49,11 @@ export default function PrivacyPage() {
       <p>Payments are processed on the Pi Network blockchain and are immutable and may be publicly visible. {APP} is an independent developer application built on Pi Network and is not affiliated with, endorsed by, or operated by Pi Network or Minepi, Inc.</p>
 
       <h2 style={h2}>6. Third-Party Services</h2>
-      <p>We rely on Pi Network (identity &amp; payments), our infrastructure providers (hosting and backend) and the AI providers in section 7 to deliver {APP}. They process data only as needed to operate the service.</p>
+      <p>We rely on Pi Network (identity &amp; payments), our infrastructure providers (hosting and backend) and the AI provider in section 7 to deliver {APP}. They process data only as needed to operate the service.</p>
 
       <h2 style={h2}>7. Life&apos;s AI Coach</h2>
-      <p>When you talk with {APP}&apos;s coach, what you write — together with what you chose to let the coach see (every summary you kept, the full text of your last kept conversation, your goals, your step this week, what you wrote in My future and the skills you listed; delete any of them in My journey and the coach no longer sees it) — is sent to the AI provider that writes the reply: Anthropic (Claude), or OpenAI (GPT) when we use it. One provider answers each reply; if that provider cannot answer, the same message is sent to the other. When Life recognises danger in a conversation — thoughts of self-harm, abuse or harm from someone, a scam, a medical emergency such as chest pain or trouble breathing, or a few sensitive subjects such as drugs and making yourself sick after eating — it is sent only to Anthropic. Life recognises these from the words used, and it can miss some. Before anything is sent, {APP} removes the email addresses, links, phone numbers, wallet addresses and long numbers it can recognise; names cannot be recognised this way, so describe people by their role (&quot;my manager&quot;) rather than by name.</p>
-      <p>The conversation itself is not saved by TEC unless you choose to keep it. Under their current API terms, these providers do not use what is sent through their APIs to train their models. They may keep it for a limited time to monitor for safety and abuse, under their own policies — OpenAI states up to 30 days. A zero-data-retention agreement can limit that, but only if the provider approves it, and only within its scope and exceptions. TEC has no zero-data-retention agreement with either provider today, and this page will say so when that changes.</p>
+      <p>When you talk with {APP}&apos;s coach, what you write — together with what you chose to let the coach see (every summary you kept, the full text of your last kept conversation, your goals, your step this week, what you wrote in My future and the skills you listed; delete any of them in My journey and the coach no longer sees it) — is sent to one AI provider, which writes the reply: Anthropic (Claude). If it cannot answer, your words are not sent to another provider. Before anything is sent, {APP} removes the email addresses, links, phone numbers, wallet addresses and long numbers it can recognise; names cannot be recognised this way, so describe people by their role (&quot;my manager&quot;) rather than by name.</p>
+      <p>The conversation itself is not saved by TEC unless you choose to keep it. Anthropic&apos;s commercial terms say it does not use what is sent through its API to train its models, unless feedback is sent to it or it is otherwise allowed; {APP} sends it no feedback. Anthropic deletes what it receives through its API within 30 days, except when it needs to keep it longer to enforce its usage policy or to comply with the law, and it may access it for safety and security purposes. A zero-data-retention agreement can limit that, but only if Anthropic approves it, and only within its scope and exceptions. TEC has no zero-data-retention agreement with Anthropic today, and this page will say so when that changes. Anthropic may process a request in any region.</p>
 
       <h2 style={h2}>8. Data Retention</h2>
       <p>We retain transaction and account records as long as needed to provide the service and to meet legal, accounting, and security obligations.</p>
