@@ -53,7 +53,21 @@ export async function acceptProposal(p: Proposal): Promise<boolean> {
     } | null;
     if (payload?.success !== true) return false;
     const created = p.kind === 'goal' ? payload.data?.goal : payload.data?.skill;
-    return !!created && typeof created.id === 'string' && created.id.length > 0;
+    if (!created || typeof created.id !== 'string' || created.id.length === 0) return false;
+
+    // Read-after-write: only show "Added" once the new item is visible through
+    // the same authenticated list endpoint used by the app's Goals/Skills views.
+    const listed = await fetch(body.url, { credentials: 'include', cache: 'no-store' });
+    if (!listed.ok) return false;
+    const listPayload = await listed.json().catch(() => null) as {
+      success?: unknown;
+      data?: { goals?: unknown; skills?: unknown };
+    } | null;
+    if (listPayload?.success !== true) return false;
+    const items = p.kind === 'goal' ? listPayload.data?.goals : listPayload.data?.skills;
+    return Array.isArray(items) && items.some((item) =>
+      !!item && typeof item === 'object' && 'id' in item && item.id === created.id,
+    );
   } catch {
     return false;
   }
