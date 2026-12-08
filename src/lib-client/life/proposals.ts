@@ -43,7 +43,17 @@ export async function acceptProposal(p: Proposal): Promise<boolean> {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body.json),
     });
-    return res.ok;
+    if (!res.ok) return false;
+
+    // HTTP 2xx alone is not proof that the resource was created. The Life API's
+    // contract returns { success: true, data: { goal } } / { success: true, data: { skill } }.
+    const payload = await res.json().catch(() => null) as {
+      success?: unknown;
+      data?: { goal?: { id?: unknown }; skill?: { id?: unknown } };
+    } | null;
+    if (payload?.success !== true) return false;
+    const created = p.kind === 'goal' ? payload.data?.goal : payload.data?.skill;
+    return !!created && typeof created.id === 'string' && created.id.length > 0;
   } catch {
     return false;
   }
