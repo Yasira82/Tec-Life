@@ -47,7 +47,10 @@ describe('Me', () => {
     const logout = screen.getByRole('button', { name: en.life.settings.logout });
     expect(del.nextElementSibling).toBe(logout);
     expect(within(del).getByRole('button', { name: en.life.privacy.delete })).toBeTruthy();
-    await waitFor(() => expect(calls.filter((c) => c.url.startsWith('/api/bff/life/admin/'))).toHaveLength(3));
+    // F1 (#155 rev. 5 §7.3): one admin request for a non-admin, not three.
+    await waitFor(() => expect(calls.filter((c) => c.url.startsWith('/api/bff/life/admin/'))).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(calls.filter((c) => c.url.startsWith('/api/bff/life/admin/'))).toHaveLength(1);
     expect((screen.getByTestId('admin-readings') as HTMLElement).hidden).toBe(true);
     expect(screen.queryByText(m.adminReadings)).toBeNull();
   });

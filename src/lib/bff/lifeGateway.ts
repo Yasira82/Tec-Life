@@ -11,6 +11,18 @@ const GW = process.env.API_GATEWAY_URL ?? '';
 type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
 /**
+ * A non-2xx answer, logged by what it means (F1, Tec-Life #155 rev. 5 §7.3). A 403 is the service refusing —
+ * not an admin, or a consent that is off — and it is expected: it is written as `authorization_denied` with
+ * console.info, so it stays in the logs for a security review without filling the error groups. (On Vercel
+ * console.warn is an error level too, so warn would change nothing.) 401, 5xx and anything else stay errors.
+ * Logging only: the status the service decided is returned unchanged by both callers.
+ */
+function logNotOk(status: number, method: Method, gatewayPath: string): void {
+  if (status === 403) console.info('[bff/life] authorization_denied:', status, method, gatewayPath);
+  else console.error('[bff/life] gateway error:', status, method, gatewayPath);
+}
+
+/**
  * Read one gateway route with the same identity rule as `forwardLife` — the
  * session token, nothing else — and hand the result back as data instead of a
  * response, for routes that put two services' answers side by side (budget,
@@ -30,7 +42,7 @@ export async function readGateway(
       cache:   'no-store',
     });
     const json = await res.json().catch(() => ({})) as { data?: unknown };
-    if (!res.ok) console.error('[bff/life] gateway error:', res.status, 'GET', gatewayPath);
+    if (!res.ok) logNotOk(res.status, 'GET', gatewayPath);
     return { ok: res.ok, status: res.status, data: res.ok ? (json?.data ?? json) : null };
   } catch (err) {
     console.error('[bff/life] network error:', (err as Error).message, gatewayPath);
@@ -72,7 +84,7 @@ export async function forwardLife(
   try {
     const res  = await fetch(`${GW}${gatewayPath}`, init);
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) console.error('[bff/life] gateway error:', res.status, method, gatewayPath);
+    if (!res.ok) logNotOk(res.status, method, gatewayPath);
     return NextResponse.json(data, { status: res.status });
   } catch (err) {
     console.error('[bff/life] network error:', (err as Error).message, gatewayPath);
