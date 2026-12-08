@@ -54,6 +54,31 @@ describe('readGateway', () => {
     expect(await readGateway(req(session), '/api/x')).toEqual({ ok: false, status: 403, data: null });
   });
 
+  it('403 is logged as info `authorization_denied`, not as an error (F1); the caller still gets ok:false 403', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: false, status: 403, json: async () => ({ error: 'Forbidden' }) } as Response);
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { readGateway } = await import('@/lib/bff/lifeGateway');
+    expect(await readGateway(req(session), '/api/identity/life/budget')).toEqual({ ok: false, status: 403, data: null });
+    expect(info).toHaveBeenCalledWith('[bff/life] authorization_denied:', 403, 'GET', '/api/identity/life/budget');
+    expect(err).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('401 and 5xx stay errors', async () => {
+    for (const status of [401, 500, 503]) {
+      vi.restoreAllMocks();
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: false, status, json: async () => ({}) } as Response);
+      const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+      const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { readGateway } = await import('@/lib/bff/lifeGateway');
+      expect((await readGateway(req(session), '/api/x')).status).toBe(status);
+      expect(err).toHaveBeenCalledWith('[bff/life] gateway error:', status, 'GET', '/api/x');
+      expect(info).not.toHaveBeenCalled();
+    }
+  });
+
   it('a network failure is 503, logged, never thrown', async () => {
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('ECONNRESET'));
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});

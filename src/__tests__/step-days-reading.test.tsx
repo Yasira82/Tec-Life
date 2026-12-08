@@ -23,6 +23,28 @@ const DELETION_OPEN = { error: 'DELETION_OPEN', message: 'A deletion is in progr
 const settle = () => waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled());
 
 describe('the step-days reading', () => {
+  // F1 (#158): `onAdminAnswer` is the SERVICE's answer, not what is drawn — AdminReadings asks the other two
+  // readings on it. Once only; never on a refusal, another 5xx or a network failure.
+  it.each([
+    ['200 with a valid report', () => stub(200, report()), 1],
+    ['200 with a body the parser refuses', () => stub(200, { window_days: 7 }), 1],
+    ['503 DELETION_OPEN', () => stub(503, undefined, DELETION_OPEN), 1],
+    ['403', () => stub(403, undefined, { error: 'FORBIDDEN' }), 0],
+    ['401', () => stub(401, undefined, { error: 'UNAUTHORIZED' }), 0],
+    ['500', () => stub(500, undefined, { error: 'X' }), 0],
+    ['another 503', () => stub(503, undefined, { error: 'UNAVAILABLE' }), 0],
+    ['a network failure', () => vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); })), 0],
+  ])('onAdminAnswer on %s: told %i time(s)', async (_l, arrange, times) => {
+    arrange();
+    const onAdminAnswer = vi.fn();
+    const { rerender } = render(<StepDaysReading onAdminAnswer={onAdminAnswer} />);
+    await settle();
+    await new Promise((r) => setTimeout(r, 30));
+    rerender(<StepDaysReading onAdminAnswer={() => onAdminAnswer()} />);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(onAdminAnswer).toHaveBeenCalledTimes(times);
+  });
+
   it('asks the BFF, never the service', async () => {
     stub(200, report());
     render(<StepDaysReading />);

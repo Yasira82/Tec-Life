@@ -49,11 +49,18 @@ type View = { kind: 'none' } | { kind: 'busy' } | { kind: 'report'; report: Repo
 
 /** `onAvailable`: told once, after the reading — or its «deletion open» note, which only an admin gets — has
  *  rendered: available, not necessarily visible (AdminReadings.tsx). Any other refusal renders and tells nothing. */
-export function StepDaysReading({ onAvailable }: { onAvailable?: () => void } = {}) {
+/** `onAdminAnswer`: told once, when the SERVICE answered as only an admin's request is answered — 200 (whatever its
+ *  body, even one `parseStepDays` refuses) or 503 DELETION_OPEN. It says nothing about what is drawn; AdminReadings
+ *  uses it only to decide whether to ask the other two readings (F1, #158). Never a 401/403/other 5xx/network fail. */
+export function StepDaysReading({ onAvailable, onAdminAnswer }: { onAvailable?: () => void; onAdminAnswer?: () => void } = {}) {
   const { locale } = useTranslation();
   const s = stepDaysCopy(locale);
   const [view, setView] = useState<View>({ kind: 'none' });
   const told = useRef(false);
+  const answered = useRef(false);
+  const adminAnswer = useRef(onAdminAnswer);
+  adminAnswer.current = onAdminAnswer;
+  const sayAnswered = () => { if (!answered.current) { answered.current = true; adminAnswer.current?.(); } };
   useEffect(() => { if (view.kind !== 'none' && !told.current) { told.current = true; onAvailable?.(); } }, [view, onAvailable]);
   const d = (t: string) => localDigitsInCopy(locale, t);
 
@@ -64,8 +71,9 @@ export function StepDaysReading({ onAvailable }: { onAvailable?: () => void } = 
         if (!live) return;
         const body = (await r.json().catch(() => null)) as { data?: unknown; error?: unknown } | null;
         if (!live) return;
-        if (r.status === 503 && body?.error === 'DELETION_OPEN') { setView({ kind: 'busy' }); return; }
+        if (r.status === 503 && body?.error === 'DELETION_OPEN') { sayAnswered(); setView({ kind: 'busy' }); return; }
         if (!r.ok) return;                                          // not an admin, or unreachable — nothing to show
+        sayAnswered();                                              // the service let this request through
         const report = parseStepDays(body?.data);
         if (live && report) setView({ kind: 'report', report });
       })
