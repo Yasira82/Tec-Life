@@ -89,6 +89,30 @@ describe('AdminReadings', () => {
     expect((screen.getByTestId('admin-readings') as HTMLElement).hidden).toBe(true);
   });
 
+  // Reviewer, #158: step-days answering 200 with a body its strict parser refuses used to say nothing — so an
+  // admin's other two readings were never asked. The gate is now the service's ANSWER (200, or the admin-only
+  // DELETION_OPEN), not whether that answer could be drawn. What is SHOWN still needs each reading's own valid
+  // answer: a 200 alone draws nothing and does not even draw the heading.
+  it('step-days answers 200 with a body that does not parse: the other two are still asked, and shown on their own answers; step days draws nothing', async () => {
+    stub({ 'session-counts': OK(session), outcomes: OK(outcomes), 'step-days-distribution': OK({ window_days: 7 }) });
+    render(<AdminReadings />);
+    await waitFor(() => expect(adminCalls()).toHaveLength(3));
+    const region = screen.getByTestId('admin-readings-region') as HTMLElement;
+    await waitFor(() => expect(region.textContent).toContain('Does Life help'));
+    expect(region.textContent).toContain(sessionCopy('en').readingTitle);
+    expect(screen.queryByTestId('step-days-reading')).toBeNull();
+    expect(screen.getByTestId('admin-readings-toggle')).toBeTruthy();
+  });
+
+  it('step-days answers 200 with a bad body and the other two are refused: nothing is drawn, not even the heading', async () => {
+    stub({ 'session-counts': DENY, outcomes: DENY, 'step-days-distribution': OK({ nonsense: true }) });
+    render(<AdminReadings />);
+    await waitFor(() => expect(adminCalls()).toHaveLength(3));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByTestId('admin-readings-toggle')).toBeNull();
+    expect((screen.getByTestId('admin-readings') as HTMLElement).hidden).toBe(true);
+  });
+
   it('the network fails on the first reading: nothing admin is shown, one request', async () => {
     vi.stubGlobal('fetch', vi.fn(async (u: RequestInfo | URL) => {
       if (String(u).endsWith('step-days-distribution')) throw new TypeError('Failed to fetch');
