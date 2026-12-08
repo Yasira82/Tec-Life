@@ -1,7 +1,12 @@
-# The redesign for everyone, «Lens», Activity removed — design (rev. 4, 4 Dec 2026) — **Draft**
+# The redesign for everyone, «Lens», Activity removed — design (rev. 5, 8 Dec 2026) — **Draft**
 
-**Status: Draft, for review.** Nothing here is approved. Code, merge, deploy and switching the redesign on for
-everyone each need their own approval.
+**Status: Draft, under review after the fact.** Nothing here is approved. Code, merge, deploy and switching the
+redesign on for everyone each needed their own approval.
+
+> **Rev. 5 (8 Dec) — what happened, recorded as it happened (§7).** The switch was turned on **before** this document
+> was reviewed and **without** the iPhone check of §5. The review now under way (8 Dec) is a review **after the
+> switch**. It is **not an approval after the fact**, and nothing in this document turns the switch into an approved
+> step. Sections 1 – 6 are rev. 4's text, unchanged, so the plan and what was done can be compared; §7 is new.
 
 **Rev. 3 records the owner's decisions:**
 - **3 Dec:** the redesign reaches **everyone at once**, not in stages.
@@ -12,7 +17,7 @@ everyone each need their own approval.
 
 Rev. 1 proposed staged percentages and moving Activity, and rev. 2 used «Insights»; all three are withdrawn.
 
-**Why.** The four-tab redesign (`NewApp`) is on `main` and in production, but it is switched on for **the owner only**
+**Why** (rev. 4's words, true on 3 Dec; see §7 for now). The four-tab redesign (`NewApp`) is on `main` and in production, but it is switched on for **the owner only**
 (`src/lib/server/design-flag.ts`; KB C-02 row 37). Everyone else still sees the current design (`app/app/page.tsx`).
 The work done since 28 Nov — Today, My goals, My mirror, Me, B1, B2, C1, C2, A1, A2 and Tec-Life #154 — has been seen
 by one person.
@@ -176,3 +181,92 @@ Checks do not start while the account is locked for billing; the PR says so.
 
 - **`EDGE_CONFIG`:** not set (checked 4 Dec). Env vars with Instant Rollback, by the owner's decision (§2).
 - **Before the switch:** the iPhone check (§5), and the owner's go-ahead for the switch itself.
+
+## 7. After the switch — rev. 5 (8 Dec 2026)
+
+### 7.1 What was planned and what happened
+
+| §5 step | Planned | What happened | Evidence |
+|---|---|---|---|
+| PR 1 — «Lens» | merge, verify on the owner's phone | #156 merged 4 Dec 04:35 UTC (`cd9f733`), deployed `dpl_7nS7…` | GitHub; Vercel's deployment list |
+| PR 2 — `everyone` | merge; with the config unchanged, no effect | #157 merged 4 Dec 08:18 UTC (`f575b92`), deployed `dpl_13qMYUQp…` 08:18:55 UTC, READY | GitHub; Vercel's deployment list |
+| Review of this document | before the switch | **not done** before the switch; the review began 8 Dec | — |
+| iPhone check | before the switch | **not done.** The owner has no iPhone and knows no one with one (7 Dec) | KB `session-69.md` §52 |
+| The owner's go-ahead for the switch | before the switch | the switch was set by the owner; no written go-ahead after a review exists | — |
+| Note the rollback target's id | before the switch | **not recorded** | — |
+| Set `LIFE_REDESIGN_EVERYONE=true`, Redeploy | — | the variable is set (Production and Preview); **added 4 Dec, the hour not known** | the owner's screen, 7 Dec |
+| Confirm READY, read runtime errors | right after | READY confirmed **8 Dec**; runtime errors first read **8 Dec** (§7.3) | Vercel, read-only |
+| Watch the readings for days | after | not recorded | — |
+| No other merge to `main` in the window | after | **held**: `main`'s last commit is still `f575b92` (8 Dec) | GitHub |
+
+**The order designed was Review → Approval → Execution. What happened was Execution, then Review.**
+
+**When the switch took effect.** Vercel lists two production deployments a minute apart:
+- `dpl_4NqqNN1J…` at **08:17:58 UTC**, a redeploy of `cd9f733`, #156's code, which has no `everyone`;
+- then `dpl_13qMYUQp…` at **08:18:55 UTC**, #157's code.
+
+That order fits «set the variable, then redeploy». But only #157's code can read the variable, and no production
+deployment followed it, while other accounts saw the redesign on 7 Dec. So the redesign has been on for everyone
+**at the latest from 7 Dec**. «From 08:18:55 UTC on 4 Dec» is an **inference**, and nothing here relies on it.
+
+### 7.2 Rollback — a candidate, not a tested target
+
+- **Vercel marks `dpl_4NqqNN1J…` (`cd9f733`) as a rollback candidate.** An Instant Rollback to it would be expected to:
+  - put everyone back on the current design, because that code cannot read `everyone`;
+  - keep the redesign, with «Lens», for the owner.
+- That is **expected from the code, not observed.** No rollback has been run, and none is proposed here.
+- `dpl_4NqqNN1J…` is therefore a **candidate rollback target**. It is not an approved one, and not a tested one.
+- **The code-neutral rollback** is `LIFE_REDESIGN_EVERYONE=false` (or removing it), then Redeploy. Unit tests cover
+  the parsing (`design-flag.test.ts`, local only). It has not been run in production.
+- Either rollback is its own decision, with its own approval.
+
+### 7.3 Findings after the switch
+
+**F1 — expected refusals are logged as errors, now for every person who opens Me.**
+- `MeView` mounts `AdminReadings` with no condition.
+- `AdminReadings` mounts three readings at once, and each one requests its own admin route. The service answers 403
+  to anyone who is not an admin; that refusal is correct (P6).
+- `admin-readings.test.tsx` pins the behaviour: «not an admin (403 ×3)».
+- `forwardLife` (`src/lib/bff/lifeGateway.ts`) writes
+  `console.error('[bff/life] gateway error:', status, method, gatewayPath)` for **every** non-2xx answer, 403
+  included. So each refusal becomes a runtime error in Vercel. `patterns/days` goes through the same function, so a
+  consent-off 403 is logged the same way.
+- Vercel's runtime errors since 4 Dec 08:18 UTC (read 8 Dec) show the three admin routes' 403s and `patterns/days`'
+  403s, last seen 7 Dec 16:09 UTC, the time of the owner's test with other accounts.
+- Before `everyone`, this reached the owner only. Now it reaches everyone who opens Me: three extra gateway calls
+  each time, and error groups that can hide a real error.
+- **No security issue:** the service refuses, and nothing is shown.
+- **Fix:** a separate PR, not this document. Its constraints:
+  - the service stays the only authority on who is an admin;
+  - the screen must not become a source of permissions;
+  - an expected 403 is classed as a refusal, not as a gateway error.
+
+**F2 — errors in the browser are not observed anywhere.**
+- `src/lib/observability/reportError.ts` writes through the local logger only. Sentry is a commented-out adoption
+  point.
+- No production code calls `reportError`.
+- Vercel's runtime logs hold server errors only.
+- So an error in WebKit, or any JavaScript error in the page, reaches no log Life can read. The only signal is a
+  person who complains.
+- **Recorded as a gap.** Life has no front-end error monitoring, and nothing here claims otherwise.
+
+**F3 — the server cannot tell how many people saw the redesign.**
+- The `/app` layout logs `on_list` and `no_secret` only. It does not log `everyone`, on purpose: once it is on, that
+  would be one line per request.
+- So no server log answers «how many people got the redesign». Adoption, and D5, cannot be read from the logs.
+
+### 7.4 Risk carried, not closed
+
+- **iOS / WebKit:** no check exists. The owner accepted the risk on 7 Dec (KB `session-69.md` §52).
+  - With F2, an iOS break would show only as a complaint.
+  - The owner's stated trigger for a rollback is such a complaint.
+  - Many iOS users at once (a campaign or Round 3) would make it (b): back to the owner only.
+- **This is an accepted risk. It is not a passed check.**
+
+### 7.5 What closing this review needs
+
+- This rev. 5, reviewed.
+- F1 fixed in its own PR, reviewed.
+- A decision on the rollback target: approve `dpl_4NqqNN1J…` as the target, or name another one. **No rollback is run
+  to test it.**
+- F2 and F3 stay recorded as gaps until a separate decision addresses them.
