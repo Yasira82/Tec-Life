@@ -308,7 +308,7 @@ deployment followed it, while other accounts saw the redesign on 7 Dec. So the r
 
 | Rollback | Undoes | Note |
 |---|---|---|
-| Instant Rollback to `dpl_4NqqNN1J…` (`cd9f733`, the candidate of §7.2) | the switch, **and #157, and F1 (#158)** | everyone back on the current design; the 3 × 403 errors return for whoever opens Me in the redesign, the owner included |
+| Instant Rollback to `dpl_4NqqNN1J…` (`cd9f733`, the candidate of §7.2) | the switch, **and #157, and F1 (#158)** | everyone but the owner back on the current design, whose Settings asks two admin readings: for a non-admin, 2 × 403 logged as errors per opening, as before #158 (the owner, on the list and an admin, gets 200s) |
 | Instant Rollback to `dpl_13qMYUQp…` (`f575b92`, #157) | F1 (#158) only | **the switch stays on**: that deployment carries `LIFE_REDESIGN_EVERYONE=true` |
 | `LIFE_REDESIGN_EVERYONE=false` (or removed), then Redeploy | the switch only | keeps #157 and F1; the only rollback that undoes the switch alone now; needs a build |
 
