@@ -1,4 +1,4 @@
-# The redesign for everyone, «Lens», Activity removed — design (rev. 5, 8 Dec 2026) — **Draft**
+# The redesign for everyone, «Lens», Activity removed — design (rev. 6, 8 Dec 2026) — **Draft**
 
 **Status: Draft, under review after the fact.** Nothing here is approved. Code, merge, deploy and switching the
 redesign on for everyone each needed their own approval.
@@ -7,6 +7,9 @@ redesign on for everyone each needed their own approval.
 > was reviewed and **without** the iPhone check of §5. The review now under way (8 Dec) is a review **after the
 > switch**. It is **not an approval after the fact**, and nothing in this document turns the switch into an approved
 > step. Sections 1 – 6 are rev. 4's text, unchanged, so the plan and what was done can be compared; §7 is new.
+>
+> **Rev. 6 (8 Dec):** F1 fixed by #158 (merged and deployed); the merge ends §2's «no other merge» window, which
+> changes what each rollback undoes (§7.6).
 
 **Rev. 3 records the owner's decisions:**
 - **3 Dec:** the redesign reaches **everyone at once**, not in stages.
@@ -266,7 +269,53 @@ deployment followed it, while other accounts saw the redesign on 7 Dec. So the r
 ### 7.5 What closing this review needs
 
 - This rev. 5, reviewed.
-- F1 fixed in its own PR, reviewed.
-- A decision on the rollback target: approve `dpl_4NqqNN1J…` as the target, or name another one. **No rollback is run
-  to test it.**
+- ~~F1 fixed in its own PR, reviewed.~~ **Done (rev. 6, §7.6):** #158, reviewed in two rounds, merged and deployed.
+- A decision on the rollback target. Approve `dpl_4NqqNN1J…` as the target, or name another one. **No rollback is run
+  to test it.** Rev. 6: after #158, see §7.6 for what each candidate now undoes.
 - F2 and F3 stay recorded as gaps until a separate decision addresses them.
+
+### 7.6 Rev. 6 — F1 fixed; the rollback after it (8 Dec)
+
+**F1, fixed: Tec-Life #158.**
+- Reviewed in two rounds. Round 1, on `19dccc56`, was Request Changes: a 200 whose body the parser refuses must still
+  let the other two readings be asked. Round 2, on `a49a2627`, was approved.
+- Merged by the owner's order: squash `e848142a`.
+- Deployed: `dpl_8fFHd7ohQZKbh9Zctz7kFhETJYJx`, READY on production. Vercel built it from that SHA, so here the
+  deployment is tied to the commit by Vercel itself.
+- What it changes:
+  - Me asks the step-days reading first. It asks the other two only after the service answered it as an admin's
+    request is answered (200, or `503 DELETION_OPEN`).
+  - A 403 that passes through `lifeGateway` (any Life route, not only the admin ones) is logged with `console.info`
+    as `authorization_denied`. 401, 5xx and network failures stay errors.
+  - Nothing in the service's permissions changed.
+- Checks: local only. GitHub's checks were not started («account is locked due to a billing issue»).
+
+**Runtime Verified, 8 Dec**, on two accounts and in a 23-minute window. This is not a measure across everyone.
+- **The owner's account (admin):** «قراءات الإدارة» shows after Settings, with the three readings in their order.
+- **Another account (not an admin):** Settings is followed directly by «Help, links and about». There is no admin
+  section.
+- **Vercel, for that deployment, 08:35 – 08:58 UTC (read-only):**
+  - no runtime errors;
+  - two `bff/life` lines, 08:47:47 and 08:55:31, both at `info`:
+    `[bff/life] authorization_denied: 403 GET /api/identity/life/admin/step-days-distribution`;
+  - one admin request per opening of Me by the non-admin account, and none to `session-counts` or `outcomes`.
+
+**The «no other merge» window of §2 has ended.**
+- §2 kept the Instant Rollback clean on one condition: no other merge to `main` after the switch.
+- #158 is that merge. `main` is now `e848142a`, not `f575b92`.
+
+**What each rollback undoes now:**
+
+| Rollback | Undoes | Note |
+|---|---|---|
+| Instant Rollback to `dpl_4NqqNN1J…` (`cd9f733`, the candidate of §7.2) | the switch, **and #157, and F1 (#158)** | everyone back on the current design; the 3 × 403 errors return for whoever opens Me in the redesign, the owner included |
+| Instant Rollback to `dpl_13qMYUQp…` (`f575b92`, #157) | F1 (#158) only | **the switch stays on**: that deployment carries `LIFE_REDESIGN_EVERYONE=true` |
+| `LIFE_REDESIGN_EVERYONE=false` (or removed), then Redeploy | the switch only | keeps #157 and F1; the only rollback that undoes the switch alone now; needs a build |
+
+**For §7.5's decision:**
+- `dpl_4NqqNN1J…` is no longer a switch-only rollback. Approving it as the target means accepting that it also
+  undoes F1.
+- **The env rollback is now the one that undoes the switch alone.** Its cost is a build, about two minutes.
+- Neither has been run, and none is proposed here.
+- Any further merge to Tec-Life's `main` changes this table again.
+
