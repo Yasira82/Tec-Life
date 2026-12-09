@@ -39,6 +39,10 @@ async function fakeBff(page: Page, counted: string[]) {
     if (p === '/api/bff/life/journey' && req.method() === 'GET') return route.fulfill(ok({ keeping: journeyKeeping, entries: journeyEntries }));
     if (p === '/api/bff/life/conversations') return route.fulfill(ok({ keeping: false, configured: true, conversations: [] }));
     if (p === '/api/bff/life/journey' && req.method() === 'POST') {
+      // The fake backend enforces the same consent boundary as production: no write before JOURNEY consent.
+      if (!journeyKeeping) {
+        return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ success: false, error: 'journey_consent_required' }) });
+      }
       const entry = { id: 'j1', step_outcome: null, created_at: '2026-10-17T10:00:00.000Z', ...(req.postDataJSON() ?? {}) };
       journeyEntries.unshift(entry);
       return route.fulfill(ok({ entry }));
@@ -103,6 +107,23 @@ test('the conversation\'s words go to Life\'s talk route and nowhere else', asyn
 
   // Finish dropped the words: they are no longer on the page.
   await expect(page.getByText(`problem ${MARKER}`)).toHaveCount(0);
+});
+
+test('journey writes are rejected until the person enables JOURNEY consent', async ({ page }) => {
+  await signedIn(page);
+  await fakeBff(page, []);
+  await page.goto('/app');
+
+  const status = await page.evaluate(async () => {
+    const response = await fetch('/api/bff/life/journey', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ problem: 'must not be kept', understanding: 'without consent', step: null }),
+    });
+    return response.status;
+  });
+  expect(status).toBe(403);
 });
 
 test('keeping a summary: the conversation goes to talk and summary only; what is kept is the confirmed summary', async ({ page }) => {
