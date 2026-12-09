@@ -90,18 +90,30 @@ export async function turnKeepingOn(): Promise<boolean> {
  * C2 D7 (docs/C2_PATTERNS_DESIGN.md §4.1): the summary carries the phone's day AT THE TAP (`kept_day`), read here
  * when keeping is asked for — never later. If the service refuses that day (a phone whose clock is more than a day
  * off), the summary is kept again WITHOUT it, as an unknown day: a day must never cost the person their summary.
+ *
+ * A successful POST is not enough to tell the person it was kept. The created id must also be
+ * visible in a fresh authenticated journey read; otherwise return null and leave the UI in its
+ * failure state. The conversation itself is never included in this read/write contract.
  */
 export async function keepEntry(draft: JourneyDraft, now: Date = new Date()): Promise<JourneyEntry | null> {
   try {
-    const post = (body: unknown) => fetch('/api/bff/life/journey', { method: 'POST', credentials: 'include', headers: json, body: JSON.stringify(body) });
+    const post = (body: unknown) => fetch('/api/bff/life/journey', {
+      method: 'POST', credentials: 'include', cache: 'no-store',
+      headers: json, body: JSON.stringify(body),
+    });
     let res = await post({ ...draft, kept_day: localDayKey(now) });
     if (res.status === 400) {
       const why = await res.clone().json().catch(() => null) as { message?: unknown } | null;
       if (typeof why?.message === 'string' && why.message.startsWith('kept_day')) res = await post(draft);
     }
     if (!res.ok) return null;
-    const body = await res.json() as { data?: { entry?: JourneyEntry } };
-    return body?.data?.entry ?? null;
+    const body = await res.json() as { data?: { entry?: Partial<JourneyEntry> } };
+    const createdId = body?.data?.entry?.id;
+    if (typeof createdId !== 'string' || createdId.length === 0) return null;
+
+    const persisted = await readJourney();
+    if (!persisted?.keeping) return null;
+    return persisted.entries.find((entry) => entry?.id === createdId) ?? null;
   } catch {
     return null;
   }
