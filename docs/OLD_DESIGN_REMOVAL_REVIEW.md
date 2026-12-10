@@ -1,4 +1,16 @@
-# Removing the old design — the transition review (rev. 1, 10 Dec 2026) — **Draft**
+# Removing the old design — the transition review (rev. 2, 10 Dec 2026) — **Draft**
+
+> **Rev. 2 (10 Dec).**
+> - **D-1 corrected.** Rev. 1 said the step's seven days were not in the redesign. They are: Lens › Week has shown
+>   them as bars since 28 Nov. What was missing is smaller:
+>   - the trend sentence;
+>   - a label for each day, for screen readers.
+>
+>   Both are brought across by Tec-Life #165, which is open.
+> - **The engineering decisions recorded** (§4a), on the owner's instruction to do what is right in engineering
+>   («اعمل الصح هندسيا»):
+>   - D-1: port, do not drop;
+>   - T2: the gates before the fallback is removed.
 
 **Status: Draft.** Nothing here is approved. No code changes with this document. Each step in §5 is its own PR and
 its own approval; merge and deploy are separate decisions.
@@ -16,7 +28,7 @@ This is that review. It reads `main` at `1489f64` (10 Dec 2026), read-only.
 | Condition (session-68 §6) | State | Evidence |
 |---|---|---|
 | Budget and cash flow moved without losing a function | ✅ | The redesign has its own: `redesign/me/MeBudget.tsx` (A1) and `redesign/mirror/MirrorMoney.tsx` (A2), both Runtime Verified (rollout design §1). The old `Budget` and `Cashflow` in `components/Money.tsx` are used by the old `Home` only (§2.2) |
-| No data or old operation lost | ⚠️ one difference, one entry point | **Data:** the old-only code keeps nothing of its own in the browser (its one storage read is the shared theme), and every write goes through BFF routes the redesign uses too. Activity's events were never Life's data (C-106 §4). **Operations:** §3 maps every old function. One is not in the redesign: the step's 7-day dots (D-1). And signed-out visitors still enter through the old shell (T1) |
+| No data or old operation lost | ⚠️ one entry point; two small gaps, fixed in #165 | **Data:** the old-only code keeps nothing of its own in the browser (its one storage read is the shared theme), and every write goes through BFF routes the redesign uses too. Activity's events were never Life's data (C-106 §4). **Operations:** §3 maps every old function. The trend sentence and the per-day labels were missing (D-1, ported by #165). Signed-out visitors still enter through the old shell (T1) |
 | Tested on Android and Pi Browser | ✅ Android · ⚠️ iOS | The owner's phone, repeatedly (rollout design §1). iOS: not tested; accepted as a risk on 7 Dec, not passed (rollout design §7.4) |
 | All 12 languages and RTL / LTR | ✅ | Rollout design §1: every copy module of the four tabs has the 12 languages; e2e checks Arabic right-to-left and English left-to-right. The admin readings are English and Arabic only, by design |
 | The old design stays available until this review passes | ✅ today | `app/app/page.tsx` is still served: to signed-out visitors and expired sessions (T1), and to everyone if `LIFE_REDESIGN_EVERYONE` were turned off |
@@ -75,7 +87,8 @@ same at the level of named exports.
 | Home | cash flow | Lens › Month (`MirrorMoney`) |
 | Home | the future / vision | My goals (`VisionSummary`) |
 | Home | the step of the day: did it / partly / not yet | Today (`setStepToday`), with the week in words (`today-week`) |
-| Home | **the last 7 days as dots** | **not in the redesign** — D-1 |
+| Home | the last 7 days | Lens › Week, as bars (since 28 Nov). Each day's label for screen readers: added by #165 (D-1) |
+| Home | the week compared with the week before («More than the week before (1).») | Today, beside the week. Added by #165 (D-1) |
 | Home | «Becoming» | Me (`Becoming`, reused) |
 | Home | Life Pro | Me (`LifePro`, reused) |
 | Goals | goals, steps, π log | My goals (`GoalsView`, `GoalSheet`) |
@@ -105,10 +118,14 @@ same at the level of named exports.
   deployment from before the removal, which also undoes every later change.
 - **The owner decides** whether that is acceptable.
 
-**D-1 — the 7-day dots.**
-- The old step card shows the last seven days as dots and the week in words.
-- The redesign's Today shows the answer buttons and the week in words, with no dots.
-- **The owner decides:** accept the difference, or bring the dots to Today first, as its own PR.
+**D-1 — the step card's two missing sentences (corrected in rev. 2).**
+- The old card showed the last seven days as dots, the week in words, and a trend against the week before.
+- In the redesign:
+  - the seven days are in Lens › Week, as bars, but hidden from screen readers (`aria-hidden`);
+  - Today has the week in words, without the trend.
+- **Decided (§4a): port, do not drop.** Tec-Life #165, open, does both:
+  - Today says the trend, in the old card's words (`stepCopy`, 12 languages);
+  - Lens's bars become one image labelled with every day and its answer.
 
 **T3 — iOS.**
 - Today an iOS break could still be sent back to the old design by the switch.
@@ -132,10 +149,28 @@ coach session. Several may already have equivalents in `redesign.spec.ts`. The p
 - Tec-Life `CLAUDE.md`: the Activity slice line.
 - KB C-02 row 37, and the rollout design's status.
 
+## 4a. Decisions (rev. 2, 10 Dec, on the owner's instruction)
+
+- **D-1: port, do not drop.** Condition 2 is «no old operation lost». Keeping it whole is cleaner than an exception
+  to it, and the port is small (#165).
+- **T2: the fallback is removed only behind gates.** The old design is the only rollback that changes one thing.
+  After it goes, a rollback is Vercel's Instant Rollback, which also undoes every later change. That is accepted
+  only once **all** of these hold:
+  1. **F2 deployed,** and its log (`[life/client-error]`) read for **7 days** with no error from the redesign left
+     unexplained.
+  2. **The iPhone check done** (T3): one person, Pi Browser on iOS, the four tabs and the sign-in door.
+  3. **e2e ported** (T5): every test in §2.3 runs on the redesign, or is matched to one that does.
+  4. **The door changed and checked** (T1, step 2 of §5), signed out on the owner's phone, before any code is
+     deleted.
+
+  Until all four hold, the old design stays, unreached by signed-in people but in the tree.
+- These decide **what is right to do**. They approve no merge and no deploy; each step still needs the owner's word.
+
 ## 5. Proposed order — each a separate PR and a separate approval
 
 0. **Before anything:**
-   - decisions on T2 and D-1;
+   - ~~decisions on T2 and D-1~~ — decided, §4a;
+   - #165 (D-1);
    - the iPhone check (T3);
    - F2 merged and deployed (T4).
 1. **PR 1 — e2e on the redesign** (T5). Tests only, no product change. Each old test is ported, or matched to its
