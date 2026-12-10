@@ -194,6 +194,10 @@ test.describe('G5 on the redesign — the conversation\'s words go nowhere else'
     const dump = (s: Storage) => Array.from({ length: s.length }, (_, i) => `${s.key(i)}=${s.getItem(s.key(i)!)}`).join('|');
     return `${dump(localStorage)}\n${dump(sessionStorage)}\n${document.cookie}\n${location.href}`;
   });
+  // No database in IndexedDB at all, as e2e/session.spec.ts asserts on the old design: a store
+  // there could hold the words under a key this marker search would never see.
+  const indexedDbNames = (page: Page) => page.evaluate(async () =>
+    (await (indexedDB as IDBFactory & { databases?: () => Promise<{ name?: string }[]> }).databases?.() ?? []).map((d) => d.name));
   const start = async (page: Page) => {
     await page.goto('/app');
     await expect(page.locator('main[data-design="new"]')).toBeVisible();
@@ -219,6 +223,7 @@ test.describe('G5 on the redesign — the conversation\'s words go nowhere else'
     // The stage-1 counts the session sends; `r_seen` (F3, the redesign shown) is the shell's, not the session's.
     expect(counted.filter((m) => m !== 'r_seen')).toEqual(['s2_started', 's7_reached', 'm6_somewhat']);
     expect(await storedHolds(page)).not.toContain(MARKER);
+    expect(await indexedDbNames(page)).toEqual([]);
     await expect(page.getByText(`problem ${MARKER}`)).toHaveCount(0);
   });
 
@@ -244,6 +249,7 @@ test.describe('G5 on the redesign — the conversation\'s words go nowhere else'
     expect(seen.filter((r) => r.where === 'PUT /api/bff/life/consent').map((r) => r.text.split('\n').at(-1)))
       .toEqual([JSON.stringify({ consent: { JOURNEY: true } })]);
     expect(await storedHolds(page)).not.toContain(MARKER);
+    expect(await indexedDbNames(page)).toEqual([]);
   });
 
   test('keeping full conversations: only after the tap, and only to Life\'s own conversation route', async ({ context, page }) => {
@@ -260,5 +266,6 @@ test.describe('G5 on the redesign — the conversation\'s words go nowhere else'
     const carrying = [...new Set(seen.filter((r) => r.text.includes(MARKER)).map((r) => r.where))];
     expect(carrying.sort()).toEqual(['POST /api/bff/life/talk', 'PUT /api/bff/life/conversations/:id']);
     expect(await storedHolds(page)).not.toContain(MARKER);
+    expect(await indexedDbNames(page)).toEqual([]);
   });
 });
