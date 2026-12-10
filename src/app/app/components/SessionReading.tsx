@@ -14,7 +14,7 @@ import { localDigits, localDigitsInCopy } from '@/lib/life/digits';
 import { card } from './shared';
 
 type Metric = 's2_started' | 's7_reached' | 'm6_yes' | 'm6_somewhat' | 'm6_no'
-  | 'j_kept' | 'c_resumed' | 'm_before' | 'm_after' | 'm_unknown' | 'g_from_step';
+  | 'j_kept' | 'c_resumed' | 'm_before' | 'm_after' | 'm_unknown' | 'g_from_step' | 'r_seen';
 type Shown = Partial<Record<Metric, number | null>>;
 interface Report {
   weeks:  { week_start: string; counts: Shown }[];
@@ -101,6 +101,7 @@ export function SessionReading({ onAvailable }: { onAvailable?: () => void } = {
           <div>{s.readingAfter}: <bdi>{n(w.counts.m_after)}</bdi></div>
           <div>{s.readingUnknown}: <bdi>{n(w.counts.m_unknown)}</bdi></div>
           <div>{s.readingGoal}: <bdi>{n(w.counts.g_from_step)}</bdi></div>
+          <div>{s.readingRedesign}: <bdi>{n(w.counts.r_seen)}</bdi></div>
         </div>
       ))}
       </details>

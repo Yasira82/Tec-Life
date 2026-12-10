@@ -11,7 +11,7 @@
 //
 // The data reads are the same BFF routes the current design uses: no new endpoint, no
 // change to what any route sends or returns.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { usePiAuth } from '@yasser172/tec-auth';
 import { Icon, type IconName } from '@yasser172/tec-ui';
 import { C, bgA, goldA } from '@/lib-client/palette';
@@ -28,13 +28,15 @@ import { ProblemSession, type Resume } from '../components/ProblemSession';
 import { JourneyDrawer } from '../components/JourneyDrawer';
 import { GoalPrefillReader } from '../components/GoalPrefillReader';
 import { type GoalPrefill, stepAsGoal } from '@/lib/life/prefill';
-import { countSession } from '@/lib-client/life/sessionCounter';
+import { countSession, countRedesignSeenToday } from '@/lib-client/life/sessionCounter';
 
 export type NewTab = 'today' | 'goals' | 'mirror' | 'me';
 export const NEW_TABS: readonly NewTab[] = ['today', 'goals', 'mirror', 'me'];
 const ICONS: Record<NewTab, IconName> = { today: 'sparkles', goals: 'target', mirror: 'trending', me: 'user' };
 
 export function NewApp() {
+  // F3: this browser got the redesign today — one count a UTC day at most (sessionCounter.ts).
+  useEffect(() => { countRedesignSeenToday(); }, []);
   const { t } = useTranslation();
   const { user } = usePiAuth();
   const { plan, daysRemaining } = useSubscription();
