@@ -32,9 +32,10 @@ export const REDESIGN_SEEN_KEY = 'life_r_seen_day';
  *    means "not again today".
  *  · No reservation written (storage refuses the write) → nothing is sent. Before, the count went first and a marker
  *    that could not be written afterwards meant a count on every load.
- *  · Two tabs opening at once: where the browser has Web Locks, the read-reserve step runs under one lock for this
- *    origin, so the second tab finds the first one's reservation. Without them, the tab re-reads its reservation and
- *    sends only if the marker still holds ITS token — the window left is a few lines of synchronous code.
+ *  · Two tabs opening at once: the read-reserve step runs under one Web Lock for this origin, so the second tab finds
+ *    the first one's reservation. A browser WITHOUT Web Locks sends nothing (re-review of #163): read-write-reread
+ *    on localStorage is not atomic across tabs, so it cannot promise one count. Every browser Life targets has them
+ *    (Pi Browser is Chromium; Safari since 15.4) — this is an under-count on old browsers, never a double count.
  *  · A refused or failed count releases the reservation, so the next load tries again. A tab closed while its count
  *    is in flight keeps the reservation: an under-count that day, never a double one.
  *  · Fire and forget, like every count here: it never throws and never waits.
@@ -48,7 +49,7 @@ export function countRedesignSeenToday(now: Date = new Date()): void {
         const last = localStorage.getItem(REDESIGN_SEEN_KEY);
         if (last === day || last?.startsWith(`${day}~`)) return false;
         localStorage.setItem(REDESIGN_SEEN_KEY, token);
-        return localStorage.getItem(REDESIGN_SEEN_KEY) === token;
+        return localStorage.getItem(REDESIGN_SEEN_KEY) === token; // the write took (storage may silently refuse)
       } catch { return false; }
     };
     const release = () => {
@@ -65,8 +66,7 @@ export function countRedesignSeenToday(now: Date = new Date()): void {
       }).catch(release);
     };
     const locks = typeof navigator !== 'undefined' ? (navigator as Navigator & { locks?: LockManager }).locks : undefined;
-    if (locks?.request) {
-      void locks.request('life_r_seen', () => { if (reserve()) send(); }).catch(() => { /* no lock, no count */ });
-    } else if (reserve()) send();
+    if (!locks?.request) return; // no exclusive reservation possible → no count (an under-count, never a double)
+    void locks.request('life_r_seen', () => { if (reserve()) send(); }).catch(() => { /* no lock, no count */ });
   } catch { /* a count is not worth an error the person sees */ }
 }

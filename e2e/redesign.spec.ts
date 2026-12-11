@@ -87,6 +87,25 @@ test.describe('the redesign switch', () => {
     expect(seen).toHaveLength(1);
   });
 
+  test('F3: a browser without Web Locks sends no r_seen at all — two tabs at once, no reservation can be exclusive (re-review of #163)', async ({ context, page }) => {
+    await context.addInitScript(() => { Object.defineProperty(Navigator.prototype, 'locks', { get: () => undefined, configurable: true }); });
+    const token = await sign(LISTED);
+    await signIn(context, page, LISTED, token);
+    const other = await context.newPage();
+    await signIn(context, other, LISTED, token);
+    const seen: string[] = [];
+    for (const p of [page, other]) {
+      p.on('request', (r) => { if (r.url().endsWith('/api/bff/life/session/count') && r.postData()?.includes('r_seen')) seen.push(r.url()); });
+    }
+    await Promise.all([page.goto('/app'), other.goto('/app')]);
+    await expect(page.locator('main[data-design="new"]')).toBeVisible();
+    await expect(other.locator('main[data-design="new"]')).toBeVisible();
+    expect(await page.evaluate(() => typeof navigator.locks)).toBe('undefined');
+    await page.waitForTimeout(500);
+    expect(seen).toHaveLength(0);
+    expect(await page.evaluate(() => localStorage.getItem('life_r_seen_day'))).toBeNull();
+  });
+
   test('a listed name gets the new shell: four tabs that work', async ({ context, page }) => {
     await signIn(context, page, LISTED, await sign(LISTED));
     await page.goto('/app');

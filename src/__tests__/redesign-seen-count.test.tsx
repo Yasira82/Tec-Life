@@ -18,10 +18,23 @@ const escape = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 let fetchMock: ReturnType<typeof vi.fn>;
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
+// Web Locks as a browser has them: one holder at a time per name, in request order. Without them nothing is counted
+// (its own test below), so every other test runs with these.
+const serialLocks = () => {
+  let queue: Promise<unknown> = Promise.resolve();
+  const held: string[] = [];
+  const request = vi.fn((name: string, cb: () => unknown) => {
+    const run = queue.then(() => { held.push(name); return cb(); });
+    queue = run.catch(() => undefined);
+    return run;
+  });
+  return { held, request };
+};
 beforeEach(() => {
   localStorage.clear();
   fetchMock = vi.fn(async () => ({ ok: true, status: 200 }) as Response);
   vi.stubGlobal('fetch', fetchMock);
+  vi.stubGlobal('navigator', { ...navigator, locks: { request: serialLocks().request } });
 });
 // happy-dom's storage is not restored by restoreAllMocks: each storage spy is undone here, so one cannot leak into the next.
 const storageSpies: { mockRestore: () => void }[] = [];
@@ -104,19 +117,27 @@ describe('countRedesignSeenToday', () => {
   });
 
   it('with Web Locks, the read-and-reserve runs under the origin\'s lock', async () => {
-    const held: string[] = [];
-    let queue = Promise.resolve();
-    const request = vi.fn((name: string, cb: () => unknown) => {
-      const run = queue.then(() => { held.push(name); return cb(); });
-      queue = run.then(() => undefined);
-      return run;
-    });
-    vi.stubGlobal('navigator', { ...navigator, locks: { request } });
+    const locks = serialLocks();
+    vi.stubGlobal('navigator', { ...navigator, locks: { request: locks.request } });
     countRedesignSeenToday(DAY);
     countRedesignSeenToday(DAY);
     await flush(); await flush();
-    expect(held).toEqual(['life_r_seen', 'life_r_seen']);
+    expect(locks.held).toEqual(['life_r_seen', 'life_r_seen']);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('a browser without Web Locks sends nothing — no exclusive reservation, no count (re-review of #163)', async () => {
+    vi.stubGlobal('navigator', { ...navigator, locks: undefined });
+    countRedesignSeenToday(DAY); await flush();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(localStorage.getItem(REDESIGN_SEEN_KEY)).toBeNull();
+  });
+
+  it('a lock request that fails sends nothing', async () => {
+    vi.stubGlobal('navigator', { ...navigator, locks: { request: vi.fn(() => Promise.reject(new Error('denied'))) } });
+    expect(() => countRedesignSeenToday(DAY)).not.toThrow();
+    await flush();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('a count refused while reserved releases the day — the next load tries again', async () => {
