@@ -1,7 +1,7 @@
 # Idempotent saves — a goal or a kept summary is created once, whatever the network does
 
-> **Status:** Draft, rev. 2 (11 Dec 2026, after the first review). The changes: §2 steps 2–4, §2.1, §2.2, §5's first
-> points, and §7. Nothing here is built, merged, deployed or approved.
+> **Status:** Draft, rev. 3 (11 Dec 2026). Rev. 2 changed §2 steps 2–4, §2.1, §2.2, §5's first points and §7. Rev. 3
+> corrects what §1 and §8 say about skills. Nothing here is built, merged, deployed or approved.
 > **Source:** the gap that #160 and #161 left open, and recorded under "Not covered": if the connection drops after
 > the server saved but before the answer arrives, the outcome is undetermined.
 > **Repositories:** `tec-core-backend` (`tec-life-service`), then `Tec-Life`. Two PRs, two approvals.
@@ -25,9 +25,23 @@ check can close it:
 | Goal from a coach proposal | `ProposalCard` → `acceptProposal` | `POST /identity/life/goals` → `createGoal` | **yes** |
 | Goal from the Add form | `useLife.addGoal` (`GoalsView`; the old design's `Goals.tsx`) | the same | **yes** |
 | Kept summary | `ProblemSession.keepIt` → `keepEntry` | `POST /identity/life/journey` → `addJourneyEntry` | **yes**. Each one also counts `j_kept` and takes one of the journey's limited places |
-| Skill | `acceptProposal` | `POST /identity/life/skills` → `addSkill` | **no**. Already idempotent: an `upsert` on `(user_id, name_key)` |
+| Skill | `acceptProposal` | `POST /identity/life/skills` → `addSkill` | **no duplicate row**: a unique index on `(user_id, name_key)`. See below. Not idempotent in this design's sense |
 
-Skills need no change. This design covers goals and journey entries.
+**Skills, as the code is.** `addSkill` is **not** a Prisma `upsert`. Its own comment says "upsert", but the code
+runs `findUnique` on `(user_id, name_key)`, then `update` if a row exists, or `create` if not. What prevents a
+duplicate row is the schema's `@@unique([user_id, name_key])`, not the service's path. That has three
+consequences:
+- **A retry after a lost answer** finds the row and updates it (the newest spelling, a higher level, the note). It
+  answers with the same row. There is no second row, but this is not a replay: it is an update, and it calls
+  `recordIntent` again.
+- **Two concurrent adds of one name** can both find nothing and both `create`. The second fails on the index
+  (`P2002`), which is not caught there, so it is an error answer. There is still one row, but the page says it
+  failed.
+- **No idempotency key is involved.** Two different intents with the same name are, by design, the same skill.
+
+So skills are **out of scope** here. No duplicate row is possible, and the guarantee comes from the database
+constraint, not from a safe-retry contract. Catching that `P2002` in `addSkill` (answering with the existing row)
+is a small, separate fix, noted in §8. This design covers goals and journey entries.
 
 ## 2. The design: a client key, unique in the database
 
@@ -202,7 +216,8 @@ migration and the service first**, then the page (an old page sends no header an
 
 ## 8. Not in this design
 
-- **Skills:** already idempotent.
+- **Skills:** out of scope (§1). The unique index prevents a duplicate row. A concurrent add can still answer with an
+  error, which a separate small fix catches (a `P2002` on `(user_id, name_key)` → the existing row).
 - **Updates and deletes:** a PATCH or a DELETE repeated gives the same end state.
 - **Progress logging** (`addProgress`, π): repeating it **does** add twice. It is a financial-looking number and
   needs its own design under the goal-measurement spec, not a quiet extension of this one.
