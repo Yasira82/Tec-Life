@@ -31,6 +31,21 @@ function canTakeFocus(el: HTMLElement): boolean {
   return true;
 }
 
+/**
+ * Keeps Tab and Shift+Tab inside a modal box (a sheet, the side menu). From outside the box, Tab comes
+ * back to its first control and Shift+Tab to its last.
+ */
+export function trapTab(e: KeyboardEvent, box: HTMLElement) {
+  if (e.key !== 'Tab') return;
+  const items = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(canTakeFocus);
+  if (items.length === 0) { e.preventDefault(); box.focus(); return; }
+  const first = items[0]!, last = items[items.length - 1]!;
+  const at = document.activeElement;
+  const outside = !box.contains(at);
+  if (e.shiftKey && (outside || at === first || at === box)) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && (outside || at === last)) { e.preventDefault(); first.focus(); }
+}
+
 export function Sheet({ title, testId, onClose, children }: {
   title: string; testId: string; onClose: () => void; children: ReactNode;
 }) {
@@ -49,15 +64,7 @@ export function Sheet({ title, testId, onClose, children }: {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { closeRef.current(); return; }
-      if (e.key !== 'Tab' || !box.current) return;
-      const items = [...box.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(canTakeFocus);
-      if (items.length === 0) { e.preventDefault(); box.current.focus(); return; }
-      const first = items[0]!, last = items[items.length - 1]!;
-      const at = document.activeElement;
-      const outside = !box.current.contains(at);
-      // From outside the sheet, Tab comes back to its first control and Shift+Tab to its last.
-      if (e.shiftKey && (outside || at === first || at === box.current)) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && (outside || at === last)) { e.preventDefault(); first.focus(); }
+      if (box.current) trapTab(e, box.current);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

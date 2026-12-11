@@ -64,7 +64,11 @@ const ghostBtn = {
 /** A kept conversation to continue: its id and its messages so far. */
 export interface Resume { id: string; messages: Turn[] }
 
-export function ProblemSession({ onClose, resume, onMenu }: { onClose: () => void; resume?: Resume; onMenu?: () => void }) {
+/**
+ * `menuInHeader`: the redesign puts ☰ in its own header (docs/ME_DRAWER_DESIGN.md §1), so the session does not
+ * draw a second one. `onMenu` still opens the menu from the memory strip's «edit» link.
+ */
+export function ProblemSession({ onClose, resume, onMenu, menuInHeader = false }: { onClose: () => void; resume?: Resume; onMenu?: () => void; menuInHeader?: boolean }) {
   const { locale } = useTranslation();
   const s = sessionCopy(locale);
 
@@ -233,7 +237,7 @@ export function ProblemSession({ onClose, resume, onMenu }: { onClose: () => voi
 
   return (
     <section aria-live="polite" style={{ ...card, marginTop: 16 }}>
-      {onMenu && (
+      {onMenu && !menuInHeader && (
         <div style={{ display: 'flex', justifyContent: 'flex-start', marginBottom: 10 }}>
           <MenuButton onClick={onMenu} />
         </div>

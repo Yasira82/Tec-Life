@@ -40,7 +40,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const view = (over: Partial<React.ComponentProps<typeof TodayView>> = {}) =>
-  render(<TodayView onTalk={vi.fn()} onContinue={vi.fn()} onGoals={vi.fn()} onMenu={vi.fn()} onJourney={vi.fn()} {...over} />);
+  render(<TodayView onTalk={vi.fn()} onContinue={vi.fn()} onGoals={vi.fn()} onJourney={vi.fn()} {...over} />);
 
 describe('Today', () => {
   it('shows the coach, today’s step and the closest goal', async () => {

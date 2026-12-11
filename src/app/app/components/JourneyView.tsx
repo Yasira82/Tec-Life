@@ -36,22 +36,27 @@ function saveFile(name: string, data: unknown) {
   URL.revokeObjectURL(url);
 }
 
-export function JourneyView({ onContinue, onMakeGoal, embedded = false }: {
-  onContinue?: (r: Resume) => void; onMakeGoal?: (step: string) => void; embedded?: boolean;
+/**
+ * `only` (the redesign's side menu, docs/ME_DRAWER_DESIGN.md §4): one half, without the two tabs, and only
+ * that half is read — the summaries in their own sheet, the conversations in the menu itself. With `only`,
+ * every row and button is at least 44 px tall (§8). Without it, the old design's view is unchanged.
+ */
+export function JourneyView({ onContinue, onMakeGoal, embedded = false, only }: {
+  onContinue?: (r: Resume) => void; onMakeGoal?: (step: string) => void; embedded?: boolean; only?: Tab;
 }) {
   const { locale } = useTranslation();
   const s = sessionCopy(locale);
   const [journey, setJourney] = useState<Journey | null>(null);
   const [convs, setConvs]     = useState<Conversations | null>(null);
-  const [tab, setTab]         = useState<Tab>('summaries');
+  const [tab, setTab]         = useState<Tab>(only ?? 'summaries');
   const [open, setOpen]       = useState<string | null>(null);   // the item whose details show
   const [armed, setArmed]     = useState<string | null>(null);   // the item one tap from deletion
   const [opening, setOpening] = useState<string | null>(null);
   const [openFailed, setOpenFailed] = useState<string | null>(null);
   const [deleteFailed, setDeleteFailed] = useState<string | null>(null);
 
-  useEffect(() => { void readJourney().then(setJourney); }, []);
-  useEffect(() => { void listConversations().then(setConvs); }, []);
+  useEffect(() => { if (only !== 'conversations') void readJourney().then(setJourney); }, [only]);
+  useEffect(() => { if (only !== 'summaries') void listConversations().then(setConvs); }, [only]);
   useEffect(() => {
     if (!armed) return;
     const id = setTimeout(() => setArmed(null), 6000);
@@ -66,7 +71,9 @@ export function JourneyView({ onContinue, onMakeGoal, embedded = false }: {
   const kept = convs?.conversations ?? [];
   const showConvTab = !!convs && (convs.keeping || kept.length > 0);
   // Unreadable is not the same as empty: with nothing readable, show nothing at all.
-  if (!journey && !showConvTab) return null;
+  if (only === 'summaries' ? !journey : only === 'conversations' ? !showConvTab : !journey && !showConvTab) return null;
+  const tabs = showConvTab && !only;
+  const btn = only ? { ...smallBtn, minHeight: 44, padding: '0 12px' } : smallBtn;
 
   const removeEntry = async (id: string) => {
     if (armed !== id) { setArmed(id); return; }
@@ -98,7 +105,7 @@ export function JourneyView({ onContinue, onMakeGoal, embedded = false }: {
   const row = (id: string, when: string, title: string, meta?: string) => (
     <button type="button" onClick={() => setOpen(open === id ? null : id)} aria-expanded={open === id}
       style={{ display: 'flex', width: '100%', alignItems: 'center', gap: 10, background: 'transparent', border: 'none',
-        padding: '10px 0', cursor: 'pointer', color: C.text, textAlign: 'start' }}>
+        padding: '10px 0', minHeight: only ? 48 : undefined, cursor: 'pointer', color: C.text, textAlign: 'start' }}>
       <span style={{ fontSize: 11, color: C.faint, flexShrink: 0 }}>{when}</span>
       <span translate="no" style={{ fontSize: 13.5, flex: 1, minWidth: 0, ...oneLine }}><bdi>{title}</bdi></span>
       {meta && <span style={{ fontSize: 11, color: C.faint, flexShrink: 0 }}>{meta}</span>}
@@ -129,7 +136,7 @@ export function JourneyView({ onContinue, onMakeGoal, embedded = false }: {
   return (
     <section style={embedded ? undefined : { ...card, marginTop: 16 }} aria-label={s.jTitle}>
       {!embedded && <div style={{ fontSize: 15, fontWeight: 800, color: C.text, marginBottom: 10 }}>{s.jTitle}</div>}
-      {showConvTab && (
+      {tabs && (
         <div role="tablist" onKeyDown={onTabKey} style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
           {tabBtn('summaries', s.jSummaries, entries.length)}
           {tabBtn('conversations', s.cTitle, kept.length)}
@@ -137,7 +144,7 @@ export function JourneyView({ onContinue, onMakeGoal, embedded = false }: {
       )}
 
       {tab === 'summaries' && (
-        <div role={showConvTab ? 'tabpanel' : undefined}>
+        <div role={tabs ? 'tabpanel' : undefined}>
           {journey && !journey.keeping && <div style={{ fontSize: 12, color: C.subtext, marginTop: 4 }}>{s.jOff}</div>}
           {entries.length === 0 ? (
             <div style={{ fontSize: 13, color: C.subtext, marginTop: 8 }}>{s.jEmpty}</div>
@@ -158,13 +165,13 @@ export function JourneyView({ onContinue, onMakeGoal, embedded = false }: {
                         {e.step && onMakeGoal && (
                           // One tap from a step to a goal (owner, 2026-10-18). Nothing is saved
                           // here: the Goals tab opens with the step in its Add field, editable.
-                          <button type="button" style={{ ...smallBtn, marginTop: 8 }} onClick={() => onMakeGoal(e.step!)}>{s.jMakeGoal}</button>
+                          <button type="button" style={{ ...btn, marginTop: 8 }} onClick={() => onMakeGoal(e.step!)}>{s.jMakeGoal}</button>
                         )}
                         <JourneyMemory entry={e} keeping={!!journey?.keeping} s={s}
                           onUpdate={(n) => setJourney((j) => j && { ...j, entries: j.entries.map((x) => (x.id === n.id ? { ...x, ...n } : x)) })} />
                         <JourneyMeasure entry={e} keeping={!!journey?.keeping} s={s} date={date}
                           onUpdate={(n) => setJourney((j) => j && { ...j, entries: j.entries.map((x) => (x.id === n.id ? { ...x, ...n } : x)) })} />
-                        <button type="button" style={{ ...smallBtn, marginTop: 8 }} onClick={() => void removeEntry(e.id)}>
+                        <button type="button" style={{ ...btn, marginTop: 8 }} onClick={() => void removeEntry(e.id)}>
                           {armed === e.id ? s.jConfirm : s.jDelete}
                         </button>
                       </div>
@@ -172,14 +179,14 @@ export function JourneyView({ onContinue, onMakeGoal, embedded = false }: {
                   </li>
                 ))}
               </ul>
-              <button type="button" style={{ ...smallBtn, marginTop: 8 }} onClick={() => saveFile('tec-life-journey.json', entries)}>{s.jDownload}</button>
+              <button type="button" style={{ ...btn, marginTop: 8 }} onClick={() => saveFile('tec-life-journey.json', entries)}>{s.jDownload}</button>
             </>
           )}
         </div>
       )}
 
       {tab === 'conversations' && showConvTab && (
-        <div role="tabpanel" id="journey-tabpanel" aria-labelledby={`journey-tab-${tab}`}>
+        <div role={tabs ? 'tabpanel' : undefined} id={tabs ? 'journey-tabpanel' : undefined} aria-labelledby={tabs ? `journey-tab-${tab}` : undefined}>
           {kept.length === 0 ? (
             <div style={{ fontSize: 13, color: C.subtext, marginTop: 8 }}>{s.cEmpty}</div>
           ) : (
@@ -191,11 +198,11 @@ export function JourneyView({ onContinue, onMakeGoal, embedded = false }: {
                     {open === c.id && (
                       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', paddingBottom: 10 }}>
                         {c.readable && onContinue && (
-                          <button type="button" style={smallBtn} disabled={opening === c.id} onClick={() => void continueConv(c.id)}>
+                          <button type="button" style={btn} disabled={opening === c.id} onClick={() => void continueConv(c.id)}>
                             {opening === c.id ? s.cLoading : s.cContinue}
                           </button>
                         )}
-                        <button type="button" style={smallBtn} onClick={() => void removeConv(c.id)}>
+                        <button type="button" style={btn} onClick={() => void removeConv(c.id)}>
                           {armed === c.id ? s.jConfirm : s.jDelete}
                         </button>
                         {openFailed === c.id && <span role="alert" style={{ fontSize: 12, color: C.text, alignSelf: 'center' }}>{s.cOpenFailed}</span>}
@@ -205,7 +212,7 @@ export function JourneyView({ onContinue, onMakeGoal, embedded = false }: {
                   </li>
                 ))}
               </ul>
-              <button type="button" style={{ ...smallBtn, marginTop: 8 }} onClick={() => void downloadConvs()}>{s.cDownload}</button>
+              <button type="button" style={{ ...btn, marginTop: 8 }} onClick={() => void downloadConvs()}>{s.cDownload}</button>
             </>
           )}
         </div>

@@ -47,11 +47,10 @@ const ANSWERS: JourneyOutcome[] = ['DONE', 'PARTLY', 'NOT_YET'];
 
 type Load<T> = { state: 'loading' } | { state: 'failed' } | { state: 'ok'; value: T };
 
-export function TodayView({ onTalk, onContinue, onGoals, onMenu, onJourney }: {
+export function TodayView({ onTalk, onContinue, onGoals, onJourney }: {
   onTalk: () => void;
   onContinue: (r: Resume) => void;
   onGoals: () => void;
-  onMenu: () => void;
   /** Opens My journey (the kept summaries and their step answers) — where a step or measure friction comes from. */
   onJourney: () => void;
 }) {
@@ -108,7 +107,7 @@ export function TodayView({ onTalk, onContinue, onGoals, onMenu, onJourney }: {
       </div>
 
       <CoachCard journey={journey.state === 'ok' ? journey.value : null} known={journey.state !== 'loading'}
-        convs={convs} onTalk={onTalk} onContinue={onContinue} onMenu={onMenu} />
+        convs={convs} onTalk={onTalk} onContinue={onContinue} />
 
       <section data-testid="today-step" aria-labelledby="today-step-h">
         {journey.state === 'loading' && <Skeleton h={132} />}
@@ -137,9 +136,9 @@ export function TodayView({ onTalk, onContinue, onGoals, onMenu, onJourney }: {
 }
 
 /** The coach: the one gold action on the screen, saying only what the coach will really get. */
-function CoachCard({ journey, known, convs, onTalk, onContinue, onMenu }: {
+function CoachCard({ journey, known, convs, onTalk, onContinue }: {
   journey: Journey | null; known: boolean; convs: Conversations | null;
-  onTalk: () => void; onContinue: (r: Resume) => void; onMenu: () => void;
+  onTalk: () => void; onContinue: (r: Resume) => void;
 }) {
   const { locale } = useTranslation();
   const t = todayCopy(locale);
@@ -173,10 +172,6 @@ function CoachCard({ journey, known, convs, onTalk, onContinue, onMenu }: {
           <span style={{ fontSize: 17, fontWeight: 800 }}>{t.talk}</span>
           <span data-testid="coach-hint" style={{ fontSize: 13, fontWeight: 500, opacity: 0.85, lineHeight: 1.45 }}><bdi>{hint}</bdi></span>
         </button>
-        <button type="button" onClick={onMenu} aria-label={s.menu} title={s.menu} style={{
-          width: 52, minHeight: 52, flexShrink: 0, borderRadius: 18, border: `1px solid ${C.border}`,
-          background: 'transparent', color: C.text, fontSize: 20, cursor: 'pointer',
-        }}>☰</button>
       </div>
       {last && state.canContinue && (
         <button type="button" onClick={() => void continueLast()} disabled={opening} style={{

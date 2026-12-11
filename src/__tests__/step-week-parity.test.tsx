@@ -39,7 +39,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('Today — the week and its trend, as the old card said them', () => {
-  const today = () => render(<TodayView onTalk={vi.fn()} onContinue={vi.fn()} onGoals={vi.fn()} onMenu={vi.fn()} onJourney={vi.fn()} />);
+  const today = () => render(<TodayView onTalk={vi.fn()} onContinue={vi.fn()} onGoals={vi.fn()} onJourney={vi.fn()} />);
 
   it('a first week: «Your first week with this step.»', async () => {
     journey = { keeping: true, entries: [entry([{ day: ago(1), answer: 'DONE' }])] };
@@ -64,7 +64,7 @@ describe('Today — the week and its trend, as the old card said them', () => {
   it('Arabic: the same sentences, in Arabic digits', async () => {
     window.localStorage.setItem('tec_locale', 'ar');
     journey = { keeping: true, entries: [entry([{ day: ago(1), answer: 'DONE' }])] };
-    render(<LocaleProvider><TodayView onTalk={vi.fn()} onContinue={vi.fn()} onGoals={vi.fn()} onMenu={vi.fn()} onJourney={vi.fn()} /></LocaleProvider>);
+    render(<LocaleProvider><TodayView onTalk={vi.fn()} onContinue={vi.fn()} onGoals={vi.fn()} onJourney={vi.fn()} /></LocaleProvider>);
     const ar = stepCopy('ar');
     await waitFor(() => expect(screen.getByTestId('today-week').textContent).toContain(ar.trend.first(0)));
     window.localStorage.removeItem('tec_locale');

@@ -1,72 +1,72 @@
 'use client';
 
-// The redesign's Me (Phase 1, approved mockup «أنا», owner 2026-11-28). In this order:
+// The redesign's Me, made short (docs/ME_DRAWER_DESIGN.md, owner 11 Dec 2026). In this order:
 //
-//   who I am       the name, the plan, and «I'm becoming…» (the existing Becoming card) — purple is
-//                  identity's colour and lives here
-//   my skills      one line each; Manage opens the existing Skills editor in a sheet
-//   my journey     how many summaries and conversations are kept; opens the existing drawer
-//   privacy        MePrivacy — the three groups
-//   subscription   the existing Life Pro card
-//   settings       theme, language, focus — the same controls and stores as today's Settings
-//   more           feedback, links, about, invite (existing components), then log out
+//   who I am       the name, the plan, and «I'm becoming…» (the existing Becoming card)
+//   my skills      the first three, then «+N»; Manage opens the skills sheet (the menu opens the same one)
+//   my journey     how many summaries and conversations are kept; opens the summaries sheet
+//   the budget     stays here (D-M1)
+//   All settings   opens the one Settings sheet (the menu's ⚙️ opens the same one)
 //
-// Admin-only readings render as before (each renders nothing for anyone else). Nothing here calls a
-// route the current design does not call.
+// Privacy, «your words return», patterns and Life Pro moved to the side menu; settings, help, delete and
+// log out to the Settings sheet. Nothing of theirs is read on this screen any more (§6).
+//
+// `version` holds the shell's counters, raised when the privacy sheet deletes something (§7): the counts
+// are re-read after any deletion, «I'm becoming…» after the journey's. `skillsVersion` is raised when the skills sheet closes.
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
-import { usePiAuth } from '@yasser172/tec-auth';
 import { C, goldA, identityA } from '@/lib-client/palette';
-import { THEME_ORDER, readTheme, saveTheme, type ThemeChoice } from '@/lib-client/theme';
 import { useTranslation } from '@/lib/i18n';
-import { LOCALES } from '@/lib/i18n/locales';
-import { useMe } from '@/lib-client/hooks/useMe';
-import { usePreferences, useSkills } from '@/lib-client/life/useLife';
+import { useSkills } from '@/lib-client/life/useLife';
 import { readJourney } from '@/lib-client/life/journey';
 import { listConversations } from '@/lib-client/life/conversations';
 import { meCopy } from '@/lib/life/me-copy';
 import { CONVERSATIONS_READ_CAP, JOURNEY_READ_CAP } from '@/lib/life/deletion-count';
 import { fill } from '@/lib/life/today-copy';
-import { uiCopy } from '@/lib/life/ui-copy';
+import { menuCopy } from '@/lib/life/menu-copy';
 import { Becoming } from '../../components/Becoming';
-import { Skills, SKILL_LEVEL_KEYS } from '../../components/Skills';
-import { LifePro } from '../../components/LifePro';
-import { InviteCard } from '@/components/referral/InviteCard';
-import { FeedbackCard } from '@/components/feedback/FeedbackCard';
-import { SocialLinks } from '@/components/social/SocialLinks';
-import { Sheet } from '../Sheet';
-import { MePrivacy } from './MePrivacy';
+import { SKILL_LEVEL_KEYS } from '../../components/Skills';
 import { MeBudget } from './MeBudget';
-import { MeWords } from './MeWords';
-import { MePatterns } from './MePatterns';
-import { MeDeleteCard } from './MeDeleteCard';
-import { AdminReadings } from './AdminReadings';
 import { localDigits } from '@/lib/life/digits';
 import { pluralPhrase, type PluralForms } from '@/lib/life/plural';
-import { Fold } from '../Fold';
+import type { MenuIdentity } from '../menu/SideMenu';
 
 type Counts = { state: 'loading' } | { state: 'failed' } | { state: 'ok'; s: number; sAtLeast: boolean; c: number; cAtLeast: boolean };
 
-const FOCUS_OPTIONS = ['Saving', 'Earning', 'Learning', 'Building', 'Trading'];
+/** The shell's counters, raised by the privacy sheet's deletions (§7). */
+export interface MeVersion { counts: number; becoming: number }
+
+/** How many skills the short list shows before «+N» (§3). */
+export const SKILLS_SHOWN = 3;
 const card: CSSProperties = { background: C.surface, border: `1px solid ${C.border}`, borderRadius: 18, padding: 16, display: 'flex', flexDirection: 'column', gap: 10 };
 const h2: CSSProperties = { margin: 0, fontSize: 16, fontWeight: 800, color: C.text };
 const quiet: CSSProperties = { minHeight: 44, borderRadius: 12, border: `1px solid ${C.border}`, background: 'transparent', color: C.text, fontSize: 14, cursor: 'pointer', padding: '0 14px' };
-const field: CSSProperties = { minHeight: 44, fontSize: 16, background: C.bg, color: C.text, border: `1px solid ${C.border}`, borderRadius: 12, padding: '0 10px', maxWidth: 200 };
 
-export function MeView({ isPro, daysRemaining, onOpenJourney }: { isPro: boolean; daysRemaining: number | null; onOpenJourney: () => void }) {
-  const { t, locale, setLocale } = useTranslation();
+export function MeView({ me, version, skillsVersion, onOpenJourney, onOpenSkills, onOpenSettings }: {
+  me: MenuIdentity;
+  /** Raised by the shell after the privacy sheet deleted something (§7). */
+  version: MeVersion;
+  /** Raised by the shell when the skills sheet closes: the short list is read again. */
+  skillsVersion: number;
+  onOpenJourney: () => void;
+  onOpenSkills: () => void;
+  onOpenSettings: () => void;
+}) {
+  const { t, locale } = useTranslation();
   const m = meCopy(locale);
+  const mc = menuCopy(locale);
   const s = t.life.settings;
-  const me = useMe();
-  const { user, isAuthenticated, logout } = usePiAuth();
-  const username = me.username ?? user?.piUsername ?? null;
-  const signedIn = me.authenticated || isAuthenticated || isPro || !!username;
+  const { username, signedIn, isPro } = me;
   const { skills, loading: skillsLoading, error: skillsError, reload: reloadSkills } = useSkills();
-  const { prefs, loading: prefsLoading, saving, save } = usePreferences();
-  const [theme, setTheme] = useState<ThemeChoice>('system');
-  useEffect(() => { setTheme(readTheme()); }, []);
-  const [skillsOpen, setSkillsOpen] = useState(false);
+  // The skills sheet keeps its own list; this one is read again when the sheet closes (not on first paint,
+  // which useSkills already reads).
+  const skillsSeen = useRef(skillsVersion);
+  useEffect(() => {
+    if (skillsSeen.current === skillsVersion) return;
+    skillsSeen.current = skillsVersion;
+    reloadSkills();
+  }, [skillsVersion, reloadSkills]);
   // What is kept, read from the source — and read AGAIN whenever it may have changed (a keep switch
-  // turned off below). A read that fails is said, with a retry; it is never shown as 0. At a read cap
+  // turned off in the privacy sheet). A read that fails is said, with a retry; it is never shown as 0. At a read cap
   // the count is «at least» (owner review of the redesign chain, 28 Nov 2026).
   // Only the NEWEST read may write: a read started before a deletion can answer after the read
   // started by it, and must not put the deleted counts back (owner review of 2e0f43f).
@@ -83,15 +83,9 @@ export function MeView({ isPro, daysRemaining, onOpenJourney }: { isPro: boolean
       setCounts({ state: 'ok', s, sAtLeast: s >= JOURNEY_READ_CAP, c, cAtLeast: c >= CONVERSATIONS_READ_CAP });
     });
   }, []);
-  useEffect(() => { loadCounts(); }, [loadCounts]);
-  // «I'm becoming…» is deleted with the journey: remounting the card makes it read the source again.
-  const [becomingKey, setBecomingKey] = useState(0);
-  const afterDeletion = (cat: 'JOURNEY' | 'CONVERSATIONS') => {
-    if (cat === 'JOURNEY') setBecomingKey((k) => k + 1);
-    loadCounts();
-  };
-  // The skills editor in the sheet keeps its own list; this one is read again when the sheet closes.
-  const closeSkills = () => { setSkillsOpen(false); reloadSkills(); };
+  // Read on first paint and again after every deletion the privacy sheet reports (`version`). Each read
+  // takes a new sequence number, so a read started before the deletion cannot overwrite the newer one.
+  useEffect(() => { loadCounts(); }, [loadCounts, version.counts]);
   const countText = (n: number, atLeast: boolean) => (atLeast ? fill(m.atLeast, { n }, locale) : localDigits(locale, n));
   // Where the language has its plural forms, each count is a whole phrase (number + noun) and «at least»
   // wraps the phrase: «٥٠٠ ملخص على الأقل», «at least 500 summaries».
@@ -119,14 +113,15 @@ export function MeView({ isPro, daysRemaining, onOpenJourney }: { isPro: boolean
             <div style={{ fontSize: 13, color: C.subtext }}>{isPro ? s.planPro : s.planFree}{signedIn ? ` · ${s.connectedPi}` : ''}</div>
           </div>
         </div>
-        <div data-reused="becoming"><Becoming key={becomingKey} /></div>
+        {/* «I'm becoming…» is deleted with the journey: remounting the card makes it read the source again. */}
+        <div data-reused="becoming"><Becoming key={version.becoming} /></div>
       </section>
 
       {/* My skills */}
       <section data-testid="me-skills" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
           <h2 style={h2}>{t.life.skills.title}</h2>
-          <button type="button" onClick={() => setSkillsOpen(true)} style={quiet}>{m.manage}</button>
+          <button type="button" onClick={onOpenSkills} style={quiet}>{m.manage}</button>
         </div>
         <div style={{ ...card, padding: '2px 16px', gap: 0 }}>
           {skillsLoading && skills.length === 0 ? <div aria-busy="true" style={{ height: 52 }} />
@@ -137,7 +132,7 @@ export function MeView({ isPro, daysRemaining, onOpenJourney }: { isPro: boolean
               </div>
             )
             : skills.length === 0 ? <p style={{ margin: '14px 0', fontSize: 14, color: C.subtext }}>{m.noSkills}</p>
-            : skills.map((k, i) => {
+            : skills.slice(0, SKILLS_SHOWN).map((k, i) => {
               const step = ['LEARNING', 'PRACTISING', 'PROFICIENT', 'EXPERT'].indexOf(k.level) + 1;
               return (
                 <div key={k.id} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 48, borderTop: i ? `1px solid ${C.border}` : 'none' }}>
@@ -149,6 +144,12 @@ export function MeView({ isPro, daysRemaining, onOpenJourney }: { isPro: boolean
                 </div>
               );
             })}
+          {skills.length > SKILLS_SHOWN && !skillsError && (
+            <button type="button" data-testid="me-skills-more" onClick={onOpenSkills}
+              style={{ ...quiet, border: 'none', padding: 0, minHeight: 44, color: C.subtext, textAlign: 'start', borderTop: `1px solid ${C.border}`, borderRadius: 0 }}>
+              {fill(mc.moreSkills, { n: localDigits(locale, skills.length - SKILLS_SHOWN) })}
+            </button>
+          )}
         </div>
       </section>
 
@@ -172,79 +173,10 @@ export function MeView({ isPro, daysRemaining, onOpenJourney }: { isPro: boolean
 
       <MeBudget />
 
-      <MePrivacy onDeleted={afterDeletion} />
-
-      {/* B2 — «your words return»: its own section, never inside «What TEC AI may read». */}
-      <MeWords key={becomingKey} />
-
-      {/* C2 — Life Patterns: its own switch, beside «your words return»; optional, off until turned on. */}
-      <MePatterns key={`p-${becomingKey}`} />
-
-      {/* Subscription */}
-      <div data-reused="life-pro"><LifePro isPro={isPro} daysRemaining={daysRemaining} /></div>
-
-      {/* Settings — the same controls and stores as today's Settings */}
-      <section data-testid="me-settings" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <h2 style={h2}>{m.settings}</h2>
-        <div style={card}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 15, color: C.text }}>{s.theme}</span>
-            <div role="group" aria-label={s.theme} style={{ display: 'flex', gap: 6 }}>
-              {THEME_ORDER.map((v) => (
-                <button key={v} type="button" aria-pressed={theme === v} onClick={() => { setTheme(v); saveTheme(v); }}
-                  style={{ ...quiet, borderColor: theme === v ? C.gold : C.border, color: theme === v ? C.text : C.subtext }}>
-                  {v === 'system' ? s.themeSystem : v === 'light' ? s.themeLight : s.themeDark}
-                </button>
-              ))}
-            </div>
-          </div>
-          <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-            <span style={{ fontSize: 15, color: C.text }}>{t.life.prefs.language}</span>
-            <select value={locale} style={field}
-              onChange={(e) => { const v = e.target.value as typeof locale; setLocale(v); void save({ language: v }); }}>
-              {LOCALES.map((l) => <option key={l.code} value={l.code} lang={l.code}>{l.native}</option>)}
-            </select>
-          </label>
-          <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-            <span style={{ fontSize: 15, color: C.text }}>{t.life.prefs.primaryFocus}</span>
-            <select value={prefs.focus ?? ''} disabled={prefsLoading || saving} style={field} onChange={(e) => void save({ focus: e.target.value })}>
-              <option value="">—</option>
-              {FOCUS_OPTIONS.map((f) => <option key={f} value={f}>{uiCopy(locale).focus[f as keyof ReturnType<typeof uiCopy>['focus']] ?? f}</option>)}
-            </select>
-          </label>
-        </div>
-      </section>
-
-      {/* Admin-only readings, folded: the section draws nothing until the service lets one of them show. */}
-      <AdminReadings />
-
-      {/* Help, links, about, invite — folded, as reference material */}
-      <Fold testId="me-more" label={m.more} labelStyle={{ fontSize: 15, fontWeight: 700 }}>
-        <div data-reused="more" style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 8 }}>
-          <div style={card}>
-            <div style={{ fontSize: 13, color: C.subtext }}>{t.life.feedback.hint}</div>
-            <FeedbackCard page="/app/me" />
-          </div>
-          <div style={card}><SocialLinks /></div>
-          <div style={{ ...card, gap: 6, fontSize: 14, color: C.subtext }}>
-            <div>{s.version}: 1.0.0</div><div>{s.domain}: life.pi</div><div>{s.builtOn}: {s.builtOnPi}</div>
-          </div>
-          <InviteCard />
-        </div>
-      </Fold>
-
-      {/* The one step that cannot be undone: last, just above «Log out». */}
-      <MeDeleteCard />
-
-      {signedIn && (
-        <button type="button" onClick={() => { void logout(); }} style={{ ...quiet, minHeight: 48, color: C.error, borderColor: C.error, fontWeight: 800 }}>{s.logout}</button>
-      )}
-
-      {skillsOpen && (
-        <Sheet title={t.life.skills.title} testId="skills-sheet" onClose={closeSkills}>
-          <div data-reused="skills"><Skills /></div>
-        </Sheet>
-      )}
+      <button type="button" data-testid="me-all-settings" onClick={onOpenSettings}
+        style={{ ...quiet, minHeight: 48, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+        <span aria-hidden="true">⚙️</span>{mc.allSettings}
+      </button>
     </div>
   );
 }
