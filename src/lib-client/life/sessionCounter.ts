@@ -36,8 +36,9 @@ export const REDESIGN_SEEN_KEY = 'life_r_seen_day';
  *    the first one's reservation. A browser WITHOUT Web Locks sends nothing (re-review of #163): read-write-reread
  *    on localStorage is not atomic across tabs, so it cannot promise one count. Every browser Life targets has them
  *    (Pi Browser is Chromium; Safari since 15.4) — this is an under-count on old browsers, never a double count.
- *  · A refused or failed count releases the reservation, so the next load tries again. A tab closed while its count
- *    is in flight keeps the reservation: an under-count that day, never a double one.
+ *  · Only a count the service REFUSED (a 4xx) releases the reservation, so the next load tries again. A 5xx, a lost
+ *    answer or a tab closed while the count is in flight leave the outcome unknown: the reservation stands for the
+ *    day — an under-count at worst, never a double one.
  *  · Fire and forget, like every count here: it never throws and never waits.
  */
 export function countRedesignSeenToday(now: Date = new Date()): void {
@@ -61,9 +62,14 @@ export function countRedesignSeenToday(now: Date = new Date()): void {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ metric: 'r_seen' }),
       }).then((res) => {
-        if (!res.ok) return release();
+        // Only a 4xx proves the count was NOT recorded (the service refused it: unknown metric, no session, rate
+        // limit) — then the day is released and the next load tries again. A 5xx may come from the gateway after the
+        // service counted (502/504), and a network error may be a lost answer: the outcome is unknown, so the
+        // reservation stands for the day (re-review of #163) — an under-count at worst, never a second count.
+        if (res.status >= 400 && res.status < 500) return release();
+        if (!res.ok) return;
         try { localStorage.setItem(REDESIGN_SEEN_KEY, day); } catch { /* the reservation stands for the day */ }
-      }).catch(release);
+      }).catch(() => { /* answer lost: unknown outcome, the reservation stands for the day */ });
     };
     const locks = typeof navigator !== 'undefined' ? (navigator as Navigator & { locks?: LockManager }).locks : undefined;
     if (!locks?.request) return; // no exclusive reservation possible → no count (an under-count, never a double)

@@ -66,15 +66,39 @@ describe('countRedesignSeenToday', () => {
     expect(Object.keys(localStorage)).toEqual([REDESIGN_SEEN_KEY]);
   });
 
-  it('the date is written only when the count was accepted — a refused or lost one is tried on the next load', async () => {
+  it('the date is written only when the count was accepted — a refused one (4xx) is tried on the next load', async () => {
     fetchMock.mockResolvedValueOnce({ ok: false, status: 401 } as Response);
     countRedesignSeenToday(DAY); await flush();
     expect(localStorage.getItem(REDESIGN_SEEN_KEY)).toBeNull();
-    fetchMock.mockRejectedValueOnce(new TypeError('offline'));
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 400 } as Response); // e.g. a service without r_seen yet (#580)
     countRedesignSeenToday(DAY); await flush();
     expect(localStorage.getItem(REDESIGN_SEEN_KEY)).toBeNull();
     countRedesignSeenToday(DAY); await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(localStorage.getItem(REDESIGN_SEEN_KEY)).toBe('2026-12-10');
+  });
+
+  it('the service counted but the answer was lost → the reservation stands; a second load the same day sends nothing (re-review of #163)', async () => {
+    let recorded = 0;
+    fetchMock.mockImplementationOnce(async () => { recorded++; throw new TypeError('connection reset'); }); // counted server-side, answer lost
+    countRedesignSeenToday(DAY); await flush();
+    expect(localStorage.getItem(REDESIGN_SEEN_KEY)?.startsWith('2026-12-10~')).toBe(true);
+    countRedesignSeenToday(new Date('2026-12-10T18:00:00Z')); await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(recorded).toBe(1);
+    countRedesignSeenToday(new Date('2026-12-11T00:00:01Z')); await flush(); // the next UTC day counts again
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('a 5xx is an unknown outcome (the gateway may answer 502/504 after the service counted) → the reservation stands', async () => {
+    for (const status of [500, 502, 503, 504]) {
+      localStorage.clear(); fetchMock.mockClear();
+      fetchMock.mockResolvedValueOnce({ ok: false, status } as Response);
+      countRedesignSeenToday(DAY); await flush();
+      countRedesignSeenToday(DAY); await flush();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(localStorage.getItem(REDESIGN_SEEN_KEY)?.startsWith('2026-12-10~')).toBe(true);
+    }
   });
 
   it('a browser that cannot keep the marker sends nothing — never a count on every load', async () => {
@@ -140,8 +164,8 @@ describe('countRedesignSeenToday', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('a count refused while reserved releases the day — the next load tries again', async () => {
-    fetchMock.mockResolvedValueOnce({ ok: false, status: 503 } as Response);
+  it('a count refused while reserved (4xx) releases the day — the next load tries again', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 429 } as Response);
     countRedesignSeenToday(DAY); await flush();
     countRedesignSeenToday(DAY); await flush();
     expect(fetchMock).toHaveBeenCalledTimes(2);
