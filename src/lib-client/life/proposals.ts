@@ -43,7 +43,22 @@ export async function acceptProposal(p: Proposal): Promise<boolean> {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body.json),
     });
-    return res.ok;
+    if (!res.ok) return false;
+
+    // HTTP 2xx alone is not proof that the resource was created. The Life API's contract
+    // (tec-life-service life.controller.ts) returns { success: true, data: { goal } } / { success: true, data: { skill } }.
+    const payload = await res.json().catch(() => null) as {
+      success?: unknown;
+      data?: { goal?: { id?: unknown }; skill?: { id?: unknown } };
+    } | null;
+    if (payload?.success !== true) return false;
+    const created = p.kind === 'goal' ? payload.data?.goal : payload.data?.skill;
+    if (!created || typeof created.id !== 'string' || created.id.length === 0) return false;
+
+    // A second read to "confirm" is deliberately not made (review of #160): the service answers only after the row is
+    // committed, so the id above IS the confirmation — and a failed read after a successful write would tell the
+    // person their goal was not added when it was, inviting a second tap and a duplicate.
+    return true;
   } catch {
     return false;
   }

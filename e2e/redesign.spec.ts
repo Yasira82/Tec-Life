@@ -233,10 +233,13 @@ test.describe('the redesign switch', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
     // A read out of step (a duplicate row): no state on ANY goal — not the stopped one, not g2's «no steps».
     inStep = false;
+    // Listening starts BEFORE the reload: a listener added after the tab click missed a response that had already
+    // landed and then waited out the test's 30 s (the intermittent C1-advanced failure, 11 Dec 2026).
+    const outOfStepRead = page.waitForResponse('**/api/bff/life/goals/last-progress');
     await page.reload();
     await page.getByRole('navigation').last().getByRole('button', { name: 'أهدافي', exact: true }).click();
     await expect(page.getByText('أتعلم البرمجة')).toBeVisible();
-    await page.waitForResponse('**/api/bff/life/goals/last-progress').catch(() => undefined);
+    await outOfStepRead;
     await expect(page.getByTestId('goal-priority-friction')).toHaveCount(0);
     await expect(page.getByTestId('goal-row-friction-g2')).toHaveCount(0);
   });
@@ -776,6 +779,9 @@ test.describe('the redesign switch', () => {
     await page.getByRole('navigation').last().getByRole('button', { name: 'عدسة', exact: true }).click();
     const memory = page.getByTestId('mirror-memory');
     await expect(memory.getByRole('heading', { name: 'ذاكرة رحلتك' })).toBeVisible();
+    // The items come from three reads (journey, goals, self) and the heading shows before they land: wait for all
+    // five, then read their order once (reading at once was the intermittent failure, 11 Dec 2026).
+    await expect(memory.locator('[data-testid^="memory-item-"]')).toHaveCount(5);
     const kinds = await memory.locator('[data-testid^="memory-item-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
     expect(kinds).toEqual(['memory-item-measure', 'memory-item-helped', 'memory-item-obstacle', 'memory-item-becoming', 'memory-item-goal_started']);
     await expect(page.getByTestId('memory-measure')).toContainText('١٥');
@@ -784,7 +790,7 @@ test.describe('the redesign switch', () => {
     await obstacle.getByTestId('memory-obstacle-show').click();
     await expect(obstacle).toContainText('لما أكون زهقان بليل');
     await page.getByTestId('memory-filter-results').click();
-    expect(await memory.locator('[data-testid^="memory-item-"]').count()).toBe(2);
+    await expect(memory.locator('[data-testid^="memory-item-"]')).toHaveCount(2);
     const small = await memory.locator('button').evaluateAll((bs) => bs
       .map((b) => { const r = b.getBoundingClientRect(); return { n: (b.textContent || '').trim().slice(0, 24), w: r.width, h: r.height }; })
       .filter((x) => x.w && x.h && Math.min(x.w, x.h) < 43.5).map((x) => `${x.n} ${Math.round(x.w)}×${Math.round(x.h)}`));

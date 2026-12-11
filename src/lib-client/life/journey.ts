@@ -90,18 +90,30 @@ export async function turnKeepingOn(): Promise<boolean> {
  * C2 D7 (docs/C2_PATTERNS_DESIGN.md §4.1): the summary carries the phone's day AT THE TAP (`kept_day`), read here
  * when keeping is asked for — never later. If the service refuses that day (a phone whose clock is more than a day
  * off), the summary is kept again WITHOUT it, as an unknown day: a day must never cost the person their summary.
+ *
+ * A 2xx alone is not enough to tell the person it was kept: the answer must carry the created entry with its id
+ * (tec-life-service answers POST /journey only after the row is committed). A second read to "confirm" is
+ * deliberately not made (review of #161): a failed read after a successful write would say "not kept" about a
+ * summary that was, inviting the person to keep it again — a duplicate. The conversation itself is never sent here.
  */
 export async function keepEntry(draft: JourneyDraft, now: Date = new Date()): Promise<JourneyEntry | null> {
   try {
-    const post = (body: unknown) => fetch('/api/bff/life/journey', { method: 'POST', credentials: 'include', headers: json, body: JSON.stringify(body) });
+    const post = (body: unknown) => fetch('/api/bff/life/journey', {
+      method: 'POST', credentials: 'include', cache: 'no-store',
+      headers: json, body: JSON.stringify(body),
+    });
     let res = await post({ ...draft, kept_day: localDayKey(now) });
     if (res.status === 400) {
       const why = await res.clone().json().catch(() => null) as { message?: unknown } | null;
       if (typeof why?.message === 'string' && why.message.startsWith('kept_day')) res = await post(draft);
     }
     if (!res.ok) return null;
-    const body = await res.json() as { data?: { entry?: JourneyEntry } };
-    return body?.data?.entry ?? null;
+    const body = await res.json().catch(() => null) as { success?: unknown; data?: { entry?: JourneyEntry } } | null;
+    // The same contract as a proposal (lib-client/life/proposals.ts): success === true AND the row with its id. The
+    // service answers only after the row is committed, so that is the confirmation.
+    if (body?.success !== true) return null;
+    const entry = body.data?.entry;
+    return entry && typeof entry.id === 'string' && entry.id.length > 0 ? entry : null;
   } catch {
     return null;
   }

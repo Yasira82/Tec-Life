@@ -10,6 +10,7 @@ import '@fontsource/ibm-plex-sans-arabic/arabic-400.css';
 import '@fontsource/ibm-plex-sans-arabic/arabic-600.css';
 import '@fontsource/ibm-plex-sans-arabic/arabic-700.css';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { ClientErrorReporter } from '@/components/ClientErrorReporter';
 import { LocaleProvider } from '@/lib/i18n';
 import { THEME_BOOT_SCRIPT } from '@/lib-client/theme';
 import { ArrivalReport } from '@/components/pioneer/ArrivalReport';
@@ -157,7 +158,7 @@ export default function RootLayout({
         />
       </head>
       <body><PiWarmup />
-        <ArrivalReport /><QuestReturn /><ErrorBoundary><LocaleProvider><RefCapture /><RefApply />{children}</LocaleProvider></ErrorBoundary></body>
+        <ArrivalReport /><QuestReturn /><ClientErrorReporter /><ErrorBoundary><LocaleProvider><RefCapture /><RefApply />{children}</LocaleProvider></ErrorBoundary></body>
     </html>
   );
 }
