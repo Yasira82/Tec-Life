@@ -11,7 +11,7 @@
 //
 // The data reads are the same BFF routes the current design uses: no new endpoint, no
 // change to what any route sends or returns.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { usePiAuth } from '@yasser172/tec-auth';
 import { Icon, type IconName } from '@yasser172/tec-ui';
 import { C, bgA, goldA } from '@/lib-client/palette';
@@ -28,7 +28,7 @@ import { ProblemSession, type Resume } from '../components/ProblemSession';
 import { JourneyDrawer } from '../components/JourneyDrawer';
 import { GoalPrefillReader } from '../components/GoalPrefillReader';
 import { type GoalPrefill, stepAsGoal } from '@/lib/life/prefill';
-import { countSession } from '@/lib-client/life/sessionCounter';
+import { countSession, countRedesignSeenToday } from '@/lib-client/life/sessionCounter';
 import { useDesignMarker } from '@/lib-client/observability/clientErrors';
 
 export type NewTab = 'today' | 'goals' | 'mirror' | 'me';
@@ -66,6 +66,7 @@ export function NewApp() {
         </header>
 
         <SignInGate>
+          <RedesignSeenToday />
           <GoalPrefillReader onPrefill={(p) => { setPrefill(p); setTab('goals'); }} />
           {inSession && (
             <div hidden={tab !== 'today'}>
@@ -90,6 +91,16 @@ export function NewApp() {
       </div>
     </main>
   );
+}
+
+/**
+ * F3: this browser got the redesign today — one count a UTC day at most (sessionCounter.ts). Rendered INSIDE
+ * SignInGate, so only a person the app opened for is counted: a visitor at the door sends nothing (D-T1-1,
+ * docs/T1_DOOR_DESIGN.md §4 — once the door is the redesign's, the door must not count).
+ */
+export function RedesignSeenToday() {
+  useEffect(() => { countRedesignSeenToday(); }, []);
+  return null;
 }
 
 /** Four tabs, each at least 44×44 (WCAG 2.5.8 and the platforms' own minimum). */

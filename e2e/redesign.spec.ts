@@ -69,6 +69,66 @@ test.describe('the redesign switch', () => {
   test.skip(!configured, 'server not started with the redesign switch for e2e_redesign');
   test.use({ viewport: { width: 390, height: 844 } });
 
+  test('F3: two tabs opening the redesign at once send ONE r_seen — the day is reserved first (review of #163)', async ({ context, page }) => {
+    const token = await sign(LISTED);
+    await signIn(context, page, LISTED, token);
+    const other = await context.newPage();
+    await signIn(context, other, LISTED, token);
+    const seen: string[] = [];
+    for (const p of [page, other]) {
+      p.on('request', (r) => { if (r.url().endsWith('/api/bff/life/session/count') && r.postData()?.includes('r_seen')) seen.push(r.url()); });
+    }
+    await Promise.all([page.goto('/app'), other.goto('/app')]);
+    await expect(page.locator('main[data-design="new"]')).toBeVisible();
+    await expect(other.locator('main[data-design="new"]')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('life_r_seen_day'))).toBe(new Date().toISOString().slice(0, 10));
+    await page.reload(); await expect(page.locator('main[data-design="new"]')).toBeVisible();
+    await page.waitForTimeout(300);
+    expect(seen).toHaveLength(1);
+  });
+
+  test('F3: a browser without Web Locks sends no r_seen at all — two tabs at once, no reservation can be exclusive (re-review of #163)', async ({ context, page }) => {
+    await context.addInitScript(() => { Object.defineProperty(Navigator.prototype, 'locks', { get: () => undefined, configurable: true }); });
+    const token = await sign(LISTED);
+    await signIn(context, page, LISTED, token);
+    const other = await context.newPage();
+    await signIn(context, other, LISTED, token);
+    const seen: string[] = [];
+    for (const p of [page, other]) {
+      p.on('request', (r) => { if (r.url().endsWith('/api/bff/life/session/count') && r.postData()?.includes('r_seen')) seen.push(r.url()); });
+    }
+    await Promise.all([page.goto('/app'), other.goto('/app')]);
+    await expect(page.locator('main[data-design="new"]')).toBeVisible();
+    await expect(other.locator('main[data-design="new"]')).toBeVisible();
+    expect(await page.evaluate(() => typeof navigator.locks)).toBe('undefined');
+    await page.waitForTimeout(500);
+    expect(seen).toHaveLength(0);
+    expect(await page.evaluate(() => localStorage.getItem('life_r_seen_day'))).toBeNull();
+  });
+
+  test('F3: the redesign at its door (the session refused) sends no r_seen; once signed in it does (D-T1-1)', async ({ context, page }) => {
+    // The layout gets a token that verifies, so it renders NewApp; the page itself is not signed in: no tec_user,
+    // and /api/auth/me answers 401 — so NewApp shows SignInGate's door. The requests themselves are watched.
+    await context.addCookies([{ name: 'tec_access_token', value: await sign(LISTED), domain: 'localhost', path: '/' }]);
+    let signedIn = false;
+    await page.route('**/api/auth/me**', (r) => signedIn
+      ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ authenticated: true, user: { id: `id-${LISTED}`, piUsername: LISTED, username: LISTED } }) })
+      : r.fulfill({ status: 401, contentType: 'application/json', body: '{"authenticated":false}' }));
+    await page.route('**/api/bff/**', (r) => r.fulfill(ok({})));
+    const seen: string[] = [];
+    page.on('request', (r) => { if (r.url().endsWith('/api/bff/life/session/count') && r.postData()?.includes('r_seen')) seen.push(r.url()); });
+    await page.goto('/app');
+    await expect(page.locator('main[data-design="new"]')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in with Pi' })).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(seen).toHaveLength(0);
+    // Control: the same page, signed in → one count.
+    signedIn = true;
+    await page.reload();
+    await expect(page.getByRole('navigation').last()).toBeVisible();
+    await expect.poll(() => seen.length).toBe(1);
+  });
+
   test('a listed name gets the new shell: four tabs that work', async ({ context, page }) => {
     await signIn(context, page, LISTED, await sign(LISTED));
     await page.goto('/app');
