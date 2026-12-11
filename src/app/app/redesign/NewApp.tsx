@@ -29,12 +29,15 @@ import { JourneyDrawer } from '../components/JourneyDrawer';
 import { GoalPrefillReader } from '../components/GoalPrefillReader';
 import { type GoalPrefill, stepAsGoal } from '@/lib/life/prefill';
 import { countSession } from '@/lib-client/life/sessionCounter';
+import { useDesignMarker } from '@/lib-client/observability/clientErrors';
 
 export type NewTab = 'today' | 'goals' | 'mirror' | 'me';
 export const NEW_TABS: readonly NewTab[] = ['today', 'goals', 'mirror', 'me'];
 const ICONS: Record<NewTab, IconName> = { today: 'sparkles', goals: 'target', mirror: 'trending', me: 'user' };
 
 export function NewApp() {
+  // F2: a browser error reported while this shell is on the screen says «design: new».
+  useDesignMarker('new');
   const { t } = useTranslation();
   const { user } = usePiAuth();
   const { plan, daysRemaining } = useSubscription();
