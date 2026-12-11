@@ -4,7 +4,9 @@
  * (`privacyVersion`) — without losing the words on the screen.
  *   - turned off → the next reply is not saved as a full conversation, and the memory strip is gone;
  *   - a read started before the change and answered after it never turns saving back on;
- *   - a re-read that fails counts as OFF (P6): nothing is saved on a guess.
+ *   - a re-read that fails counts as OFF (P6): nothing is saved on a guess;
+ *   - a reply sent BEFORE the change and answered AFTER it is not saved (review of #171 round 2): saving is
+ *     decided when it happens, closes as soon as the re-read starts, and only the re-read's ON reopens it.
  * The last test renders the real shell: the privacy sheet, closed over a conversation, reaches the session.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -27,14 +29,24 @@ let db: { journey: boolean; convs: boolean };
 let convsDown: boolean;
 let calls: { url: string; method: string }[];
 let hold: { held: boolean; release?: () => void; read?: Promise<void> } | null;
+/** A reply from Life held back until released: the person changes privacy while it is on its way. */
+let talkHold: { held: boolean; release?: () => void } | null;
+/** The re-read of the setting held back until released (any GET after the first). */
+let rereadHold: { held: boolean; release?: () => void } | null;
+let convGets: number;
 
 beforeEach(() => {
-  db = { journey: true, convs: true }; convsDown = false; calls = []; hold = null;
+  db = { journey: true, convs: true }; convsDown = false; calls = []; hold = null; talkHold = null; rereadHold = null; convGets = 0;
   vi.stubGlobal('fetch', vi.fn(async (u: RequestInfo | URL, init?: RequestInit) => {
     const url = String(u).split('?')[0]!; const method = init?.method ?? 'GET';
     calls.push({ url, method });
     const listing = () => ok({ keeping: db.convs, configured: true, conversations: [] });
     if (url === '/api/bff/life/conversations' && method === 'GET') {
+      convGets++;
+      if (rereadHold && !rereadHold.held && convGets > 1) {
+        rereadHold.held = true;
+        return new Promise<Response>((r) => { rereadHold!.release = () => r(listing()); });
+      }
       if (hold && !hold.held) {
         // Answered with the setting as it was when asked (ON), but only when released.
         hold.held = true;
@@ -48,7 +60,13 @@ beforeEach(() => {
       return listing();
     }
     if (url === '/api/bff/life/journey' && method === 'GET') return ok({ keeping: db.journey, entries: db.journey ? [entry] : [] });
-    if (url === '/api/bff/life/talk') return ok({ reply: 'A reply from Life.' });
+    if (url === '/api/bff/life/talk') {
+      if (talkHold && !talkHold.held) {
+        talkHold.held = true;
+        return new Promise<Response>((r) => { talkHold!.release = () => r(ok({ reply: 'A reply from Life.' })); });
+      }
+      return ok({ reply: 'A reply from Life.' });
+    }
     if (url === '/api/bff/life/consent' && method === 'PUT') {
       const asked = JSON.parse(String(init?.body)).consent as Record<string, boolean>;
       if (asked.CONVERSATIONS === false) db.convs = false;
@@ -119,6 +137,81 @@ describe('a conversation in progress when privacy changes', () => {
     render(session(0));
     await say('first');
     await waitFor(() => expect(saves()).toBe(1));
+  });
+});
+
+describe('a reply on its way while privacy changes (review of #171 round 2)', () => {
+  const sendHeld = async (text: string) => {
+    talkHold = { held: false };
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: text } });
+    fireEvent.click(screen.getByRole('button', { name: s.send }));
+    await waitFor(() => expect(talkHold!.held).toBe(true));
+  };
+  const arrive = async () => {
+    await act(async () => { talkHold!.release!(); await new Promise<void>((r) => setTimeout(r, 0)); });
+    await screen.findByText('A reply from Life.');
+    await new Promise((r) => setTimeout(r, 20));
+  };
+
+  it('sent while ON, withdrawn (and re-read) before the answer came: the answer is shown and NOT saved', async () => {
+    const { rerender } = render(session(0));
+    await waitFor(() => expect(convGets).toBe(1));
+    await sendHeld('sent while on');
+    db.convs = false;
+    rerender(session(1));
+    await waitFor(() => expect(convGets).toBe(2));
+    await new Promise((r) => setTimeout(r, 0));
+    await arrive();
+    expect(saves()).toBe(0);
+  });
+
+  it('the answer arrives while the re-read is still out: not saved then; the re-read says OFF → never saved', async () => {
+    const { rerender } = render(session(0));
+    await waitFor(() => expect(convGets).toBe(1));
+    await sendHeld('sent while on');
+    rereadHold = { held: false };
+    db.convs = false;
+    rerender(session(1));
+    await waitFor(() => expect(rereadHold!.held).toBe(true));
+    await arrive();
+    expect(saves()).toBe(0);                                            // closed at once, before any answer
+    await act(async () => { rereadHold!.release!(); await new Promise<void>((r) => setTimeout(r, 0)); });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(saves()).toBe(0);
+  });
+
+  it('the same, but the re-read says ON (nothing changed): what was held back is saved once — nothing lost', async () => {
+    const { rerender } = render(session(0));
+    await waitFor(() => expect(convGets).toBe(1));
+    await sendHeld('sent while on');
+    rereadHold = { held: false };
+    rerender(session(1));
+    await waitFor(() => expect(rereadHold!.held).toBe(true));
+    await arrive();
+    expect(saves()).toBe(0);
+    await act(async () => { rereadHold!.release!(); await new Promise<void>((r) => setTimeout(r, 0)); });
+    await waitFor(() => expect(saves()).toBe(1));
+    const put = vi.mocked(fetch).mock.calls.find(([u, i]) => String(u) === '/api/bff/life/conversations/conv-1' && i?.method === 'PUT')!;
+    const sent = JSON.parse(String(put[1]!.body)).messages as { content: string }[];
+    expect(sent.map((t) => t.content).slice(-2)).toEqual(['sent while on', 'A reply from Life.']);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(saves()).toBe(1);
+  });
+
+  it('the old journey is hidden while it is read again', async () => {
+    const { rerender } = render(session(0));
+    expect(await screen.findByText(s.memStrip)).toBeTruthy();
+    let releaseJourney!: () => void;
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (u, init) => {
+      if (String(u) === '/api/bff/life/journey' && (init?.method ?? 'GET') === 'GET')
+        return new Promise<Response>((r) => { releaseJourney = () => r(ok({ keeping: true, entries: [entry] })); });
+      return base(u, init);
+    });
+    rerender(session(1));
+    await waitFor(() => expect(screen.queryByText(s.memStrip)).toBeNull());   // withdrawn or not, not shown on a guess
+    await act(async () => { releaseJourney(); await new Promise<void>((r) => setTimeout(r, 0)); });
+    expect(await screen.findByText(s.memStrip)).toBeTruthy();                 // still kept: back
   });
 });
 
