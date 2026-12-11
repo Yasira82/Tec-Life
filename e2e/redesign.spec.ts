@@ -69,6 +69,24 @@ test.describe('the redesign switch', () => {
   test.skip(!configured, 'server not started with the redesign switch for e2e_redesign');
   test.use({ viewport: { width: 390, height: 844 } });
 
+  test('F3: two tabs opening the redesign at once send ONE r_seen — the day is reserved first (review of #163)', async ({ context, page }) => {
+    const token = await sign(LISTED);
+    await signIn(context, page, LISTED, token);
+    const other = await context.newPage();
+    await signIn(context, other, LISTED, token);
+    const seen: string[] = [];
+    for (const p of [page, other]) {
+      p.on('request', (r) => { if (r.url().endsWith('/api/bff/life/session/count') && r.postData()?.includes('r_seen')) seen.push(r.url()); });
+    }
+    await Promise.all([page.goto('/app'), other.goto('/app')]);
+    await expect(page.locator('main[data-design="new"]')).toBeVisible();
+    await expect(other.locator('main[data-design="new"]')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('life_r_seen_day'))).toBe(new Date().toISOString().slice(0, 10));
+    await page.reload(); await expect(page.locator('main[data-design="new"]')).toBeVisible();
+    await page.waitForTimeout(300);
+    expect(seen).toHaveLength(1);
+  });
+
   test('a listed name gets the new shell: four tabs that work', async ({ context, page }) => {
     await signIn(context, page, LISTED, await sign(LISTED));
     await page.goto('/app');

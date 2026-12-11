@@ -26,22 +26,47 @@ export const REDESIGN_SEEN_KEY = 'life_r_seen_day';
 /**
  * F3 (docs/REDESIGN_ROLLOUT_DESIGN.md §7.3): +1 on `r_seen` the first time this browser shows the redesign on a UTC day,
  * so the owner's reading counts browser-days that got it. Not people: no id is sent or kept.
- *  · The marker is written only once the count was accepted, so a refused or lost count is tried on the next load.
- *  · A browser that cannot read the marker sends nothing: an under-count, never a count on every load.
+ *
+ * The day is RESERVED in the marker before the count is sent (review of #163), so the browser sends at most one:
+ *  · `<day>~` = reserved (a count is on its way, or went and its answer was lost); `<day>` = counted. Either one
+ *    means "not again today".
+ *  · No reservation written (storage refuses the write) → nothing is sent. Before, the count went first and a marker
+ *    that could not be written afterwards meant a count on every load.
+ *  · Two tabs opening at once: where the browser has Web Locks, the read-reserve step runs under one lock for this
+ *    origin, so the second tab finds the first one's reservation. Without them, the tab re-reads its reservation and
+ *    sends only if the marker still holds ITS token — the window left is a few lines of synchronous code.
+ *  · A refused or failed count releases the reservation, so the next load tries again. A tab closed while its count
+ *    is in flight keeps the reservation: an under-count that day, never a double one.
  *  · Fire and forget, like every count here: it never throws and never waits.
  */
 export function countRedesignSeenToday(now: Date = new Date()): void {
   try {
     const day = now.toISOString().slice(0, 10);
-    let last: string | null;
-    try { last = localStorage.getItem(REDESIGN_SEEN_KEY); } catch { return; }
-    if (last === day) return;
-    void fetch('/api/bff/life/session/count', {
-      method: 'POST', credentials: 'include', keepalive: true,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ metric: 'r_seen' }),
-    }).then((res) => {
-      if (res.ok) { try { localStorage.setItem(REDESIGN_SEEN_KEY, day); } catch { /* the next load tries again */ } }
-    }).catch(() => { /* a count is not worth an error the person sees */ });
-  } catch { /* same */ }
+    const token = `${day}~${Math.random().toString(36).slice(2, 10)}`;
+    const reserve = (): boolean => {
+      try {
+        const last = localStorage.getItem(REDESIGN_SEEN_KEY);
+        if (last === day || last?.startsWith(`${day}~`)) return false;
+        localStorage.setItem(REDESIGN_SEEN_KEY, token);
+        return localStorage.getItem(REDESIGN_SEEN_KEY) === token;
+      } catch { return false; }
+    };
+    const release = () => {
+      try { if (localStorage.getItem(REDESIGN_SEEN_KEY) === token) localStorage.removeItem(REDESIGN_SEEN_KEY); } catch { /* stays reserved: an under-count */ }
+    };
+    const send = () => {
+      void fetch('/api/bff/life/session/count', {
+        method: 'POST', credentials: 'include', keepalive: true,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ metric: 'r_seen' }),
+      }).then((res) => {
+        if (!res.ok) return release();
+        try { localStorage.setItem(REDESIGN_SEEN_KEY, day); } catch { /* the reservation stands for the day */ }
+      }).catch(release);
+    };
+    const locks = typeof navigator !== 'undefined' ? (navigator as Navigator & { locks?: LockManager }).locks : undefined;
+    if (locks?.request) {
+      void locks.request('life_r_seen', () => { if (reserve()) send(); }).catch(() => { /* no lock, no count */ });
+    } else if (reserve()) send();
+  } catch { /* a count is not worth an error the person sees */ }
 }

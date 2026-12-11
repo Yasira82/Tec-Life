@@ -23,7 +23,10 @@ beforeEach(() => {
   fetchMock = vi.fn(async () => ({ ok: true, status: 200 }) as Response);
   vi.stubGlobal('fetch', fetchMock);
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+// happy-dom's storage is not restored by restoreAllMocks: each storage spy is undone here, so one cannot leak into the next.
+const storageSpies: { mockRestore: () => void }[] = [];
+const spyStorage = <K extends 'getItem' | 'setItem'>(k: K) => { const sp = vi.spyOn(window.localStorage, k); storageSpies.push(sp); return sp; };
+afterEach(() => { cleanup(); storageSpies.splice(0).forEach((sp) => sp.mockRestore()); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('countRedesignSeenToday', () => {
   it('sends r_seen, the metric and nothing else, to the counter route', async () => {
@@ -44,13 +47,13 @@ describe('countRedesignSeenToday', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('the marker is the UTC date, nothing else', async () => {
+  it('the marker, once counted, is the UTC date, nothing else (while the count is in flight: the date and a random token)', async () => {
     countRedesignSeenToday(DAY); await flush();
     expect(localStorage.getItem(REDESIGN_SEEN_KEY)).toBe('2026-12-10');
     expect(Object.keys(localStorage)).toEqual([REDESIGN_SEEN_KEY]);
   });
 
-  it('the marker is written only when the count was accepted — a refused or lost one is tried on the next load', async () => {
+  it('the date is written only when the count was accepted — a refused or lost one is tried on the next load', async () => {
     fetchMock.mockResolvedValueOnce({ ok: false, status: 401 } as Response);
     countRedesignSeenToday(DAY); await flush();
     expect(localStorage.getItem(REDESIGN_SEEN_KEY)).toBeNull();
@@ -62,10 +65,66 @@ describe('countRedesignSeenToday', () => {
   });
 
   it('a browser that cannot keep the marker sends nothing — never a count on every load', async () => {
-    vi.spyOn(window.localStorage, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
+    spyStorage('getItem').mockImplementation(() => { throw new Error('blocked'); });
     expect(() => countRedesignSeenToday(DAY)).not.toThrow();
     await flush();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('storage refuses the reservation → nothing is sent (review of #163: before, the count went first)', async () => {
+    spyStorage('setItem').mockImplementation(() => { throw new Error('quota'); });
+    countRedesignSeenToday(DAY); await flush();
+    countRedesignSeenToday(DAY); await flush();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('the count accepted but the date not writable → the reservation stands, and the next load sends nothing', async () => {
+    const real = Storage.prototype.setItem;
+    let calls = 0;
+    spyStorage('setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+      calls++;
+      if (calls > 1) throw new Error('quota'); // the reservation is written; the date after the 200 is not
+      return real.call(window.localStorage, k, v);
+    });
+    countRedesignSeenToday(DAY); await flush();
+    countRedesignSeenToday(DAY); await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem(REDESIGN_SEEN_KEY)?.startsWith('2026-12-10~')).toBe(true);
+  });
+
+  it('two tabs opening at once: one count — the second finds the first one\'s reservation while its count is in flight', async () => {
+    let answer!: (r: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((r) => { answer = r; }));
+    countRedesignSeenToday(DAY);
+    countRedesignSeenToday(DAY); // the other tab, before the first count has been answered
+    await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    answer({ ok: true, status: 200 } as Response); await flush();
+    expect(localStorage.getItem(REDESIGN_SEEN_KEY)).toBe('2026-12-10');
+  });
+
+  it('with Web Locks, the read-and-reserve runs under the origin\'s lock', async () => {
+    const held: string[] = [];
+    let queue = Promise.resolve();
+    const request = vi.fn((name: string, cb: () => unknown) => {
+      const run = queue.then(() => { held.push(name); return cb(); });
+      queue = run.then(() => undefined);
+      return run;
+    });
+    vi.stubGlobal('navigator', { ...navigator, locks: { request } });
+    countRedesignSeenToday(DAY);
+    countRedesignSeenToday(DAY);
+    await flush(); await flush();
+    expect(held).toEqual(['life_r_seen', 'life_r_seen']);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('a count refused while reserved releases the day — the next load tries again', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 503 } as Response);
+    countRedesignSeenToday(DAY); await flush();
+    countRedesignSeenToday(DAY); await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(localStorage.getItem(REDESIGN_SEEN_KEY)).toBe('2026-12-10');
   });
 
   it('never throws, whatever fetch does', () => {
