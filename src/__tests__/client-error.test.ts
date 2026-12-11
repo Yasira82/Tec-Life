@@ -203,11 +203,41 @@ describe('POST /api/bff/client-error — validates, logs one line of the shape, 
     expect((await POST(post(big))).status).toBe(413);
     // A declared length over the limit is refused before the body is read (Node's Request drops a hand-set
     // content-length, so this request is a stand-in with the header and a body reader that must not be called).
-    const text = vi.fn(async () => '{}');
-    const declared = { headers: new Headers({ 'content-length': '999999' }), text } as unknown as NextRequest;
+    const getReader = vi.fn();
+    const declared = { headers: new Headers({ 'content-length': '999999' }), body: { getReader } } as unknown as NextRequest;
     expect((await POST(declared)).status).toBe(413);
-    expect(text).not.toHaveBeenCalled();
+    expect(getReader).not.toHaveBeenCalled();
     expect(errors).toHaveLength(0);
+  });
+
+  it('no Content-Length, an endless body: 413 once 4 KB is passed — the rest is never read (review of #162)', async () => {
+    const { POST } = await import('@/app/api/bff/client-error/route');
+    let pulled = 0; let cancelled = false;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(c) { pulled++; c.enqueue(new Uint8Array(1024).fill(0x78)); },
+      cancel() { cancelled = true; },
+    }, { highWaterMark: 0 });
+    const req = { headers: new Headers(), body: endless } as unknown as NextRequest;
+    expect((await POST(req)).status).toBe(413);
+    expect(cancelled).toBe(true);
+    expect(pulled).toBeLessThanOrEqual(6); // 5 KB read at most, never the stream's end (it has none)
+    expect(errors).toHaveLength(0);
+  });
+
+  it('the limit is in bytes, not characters: 3,000 Arabic letters (6,000 bytes) are over it', async () => {
+    const { POST } = await import('@/app/api/bff/client-error/route');
+    const wide = JSON.stringify({ ...ok, pad: 'م'.repeat(3000) });
+    expect(wide.length).toBeLessThan(4096);
+    const stream = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(new TextEncoder().encode(wide)); c.close(); } });
+    expect((await POST({ headers: new Headers(), body: stream } as unknown as NextRequest)).status).toBe(413);
+  });
+
+  it('a valid report with no Content-Length, in pieces: read whole and logged', async () => {
+    const { POST } = await import('@/app/api/bff/client-error/route');
+    const bytes = new TextEncoder().encode(JSON.stringify(ok));
+    const stream = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(bytes.slice(0, 10)); c.enqueue(bytes.slice(10)); c.close(); } });
+    expect((await POST({ headers: new Headers(), body: stream } as unknown as NextRequest)).status).toBe(204);
+    expect(JSON.parse((errors[0] ?? '').slice('[life/client-error] '.length))).toEqual(ok);
   });
 
   it('more than 60 in a minute on one instance: 429, not logged — a flood cannot fill the logs', async () => {
