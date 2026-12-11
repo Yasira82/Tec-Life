@@ -45,8 +45,8 @@ export async function acceptProposal(p: Proposal): Promise<boolean> {
     });
     if (!res.ok) return false;
 
-    // HTTP 2xx alone is not proof that the resource was created. The Life API's
-    // contract returns { success: true, data: { goal } } / { success: true, data: { skill } }.
+    // HTTP 2xx alone is not proof that the resource was created. The Life API's contract
+    // (tec-life-service life.controller.ts) returns { success: true, data: { goal } } / { success: true, data: { skill } }.
     const payload = await res.json().catch(() => null) as {
       success?: unknown;
       data?: { goal?: { id?: unknown }; skill?: { id?: unknown } };
@@ -55,19 +55,10 @@ export async function acceptProposal(p: Proposal): Promise<boolean> {
     const created = p.kind === 'goal' ? payload.data?.goal : payload.data?.skill;
     if (!created || typeof created.id !== 'string' || created.id.length === 0) return false;
 
-    // Read-after-write: only show "Added" once the new item is visible through
-    // the same authenticated list endpoint used by the app's Goals/Skills views.
-    const listed = await fetch(body.url, { credentials: 'include', cache: 'no-store' });
-    if (!listed.ok) return false;
-    const listPayload = await listed.json().catch(() => null) as {
-      success?: unknown;
-      data?: { goals?: unknown; skills?: unknown };
-    } | null;
-    if (listPayload?.success !== true) return false;
-    const items = p.kind === 'goal' ? listPayload.data?.goals : listPayload.data?.skills;
-    return Array.isArray(items) && items.some((item) =>
-      !!item && typeof item === 'object' && 'id' in item && item.id === created.id,
-    );
+    // A second read to "confirm" is deliberately not made (review of #160): the service answers only after the row is
+    // committed, so the id above IS the confirmation — and a failed read after a successful write would tell the
+    // person their goal was not added when it was, inviting a second tap and a duplicate.
+    return true;
   } catch {
     return false;
   }
