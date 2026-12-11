@@ -43,6 +43,13 @@ async function signIn(context: BrowserContext, page: Page, name: string, token: 
 }
 
 const ok = (data: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data }) });
+/** Opens a sheet from the side menu (docs/ME_DRAWER_DESIGN.md §4): ☰, then its item. The menu closes first. */
+async function fromMenu(page: Page, item: 'journey' | 'skills' | 'privacy' | 'pro') {
+  await page.getByTestId('menu-button').click();
+  await page.getByTestId(`menu-item-${item}`).click();
+  await expect(page.getByTestId(`${item}-sheet`)).toBeVisible();
+  return page.getByTestId(`${item}-sheet`);
+}
 const SHAPES: Record<string, unknown> = {
   '/api/bff/life/goals': { goals: [] },
   // C1-advanced: in step with the empty goals above. A test that serves goals serves this read too.
@@ -153,10 +160,10 @@ test.describe('the redesign switch', () => {
     const drawer = page.getByRole('dialog');
     await expect(drawer).toBeVisible();
     await expect(page.getByRole('dialog', { name: 'رحلتي' })).toBeVisible();   // the same name as the button (owner, 29 Nov: «رحلتي»)
-    await expect(drawer).toContainText('الخلاصات (1)');
+    await expect(drawer).toHaveAttribute('data-testid', 'journey-sheet');        // the summaries, in their own sheet (#170)
     await drawer.getByText('p', { exact: true }).click();                         // the kept summary the stuck step comes from
     await expect(drawer).toContainText('أمشي عشر دقايق بعد الغدا');
-    await drawer.getByRole('button').first().click();
+    await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
     // My goals: the goal's one state.
     await page.getByRole('navigation').last().getByRole('button', { name: 'أهدافي', exact: true }).click();
@@ -279,7 +286,7 @@ test.describe('the redesign switch', () => {
     expect(covered).toBe(false);
   });
 
-  test('Me: identity, skills, journey, privacy in three groups — every new control at least 44×44', async ({ context, page }) => {
+  test('Me and the privacy sheet: identity, skills, journey; privacy in three groups — every new control at least 44×44', async ({ context, page }) => {
     await signIn(context, page, LISTED, await sign(LISTED));
     await page.route('**/api/bff/life/skills', (r) => r.fulfill(ok({ skills: [{ id: 's1', name: 'Graphic design', level: 'PRACTISING', source: 'SELF_DECLARED', created_at: '', updated_at: '' }] })));
     await page.route('**/api/bff/life/consent', (r) => r.fulfill(ok({ consent: [
@@ -289,6 +296,8 @@ test.describe('the redesign switch', () => {
     await page.goto('/app');
     await page.getByRole('navigation').last().getByRole('button', { name: 'Me', exact: true }).click();
     await expect(page.getByTestId('me-skills')).toContainText('Graphic design');
+    await expect(page.getByTestId('me-privacy')).toHaveCount(0);                  // moved to the menu (#170)
+    await fromMenu(page, 'privacy');
     await expect(page.getByTestId('me-privacy')).toContainText('What Life keeps');
     await expect(page.getByTestId('me-privacy')).toContainText('What TEC AI in the Hub may read');
     // Turning the journey off asks first.
@@ -403,12 +412,15 @@ test.describe('the redesign switch', () => {
     await failed.getByRole('button').click();
     await expect(page.getByTestId('journey-counts')).toHaveText('٣ ملخصات · لا محادثات');
     await expect(page.getByText('شخص يخطط قبل أن ينفق')).toBeVisible();
-    // Off, confirmed: the screen reads again and no longer shows what was deleted.
+    // Off, confirmed in the privacy sheet: Me reads again and no longer shows what was deleted.
+    await fromMenu(page, 'privacy');
     await page.getByRole('switch', { name: 'احتفظ بملخصات رحلتي' }).click();
     const box = page.getByTestId('confirm-off-JOURNEY');
     await expect(box).toHaveAttribute('data-phase', 'ready');
     await box.getByRole('button', { name: 'احذف وأوقف' }).click();
     await expect(box).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByTestId('journey-counts')).toHaveText('لا ملخصات · لا محادثات');
     await expect(page.getByText('شخص يخطط قبل أن ينفق')).toBeHidden();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
@@ -453,8 +465,8 @@ test.describe('the redesign switch', () => {
     await expect(page.getByTestId('today-step')).toBeVisible();
     await expect(page.getByTestId('today-words')).toHaveCount(0);                  // off: nothing
 
-    // Me: its own section; off until turned on; none of the six pre-checked.
-    await nav().getByRole('button', { name: 'أنا', exact: true }).click();
+    // The privacy sheet: its own section; off until turned on; none of the six pre-checked.
+    await fromMenu(page, 'privacy');
     const sec = page.getByTestId('me-words');
     await expect(sec).toContainText('كلامك يرجع لك');
     await expect(page.getByTestId('me-privacy')).not.toContainText('كلامك يرجع لك');   // not under «what TEC AI may read»
@@ -469,6 +481,7 @@ test.describe('the redesign switch', () => {
       .map((b) => { const r = b.getBoundingClientRect(); return { n: (b.textContent || '').trim().slice(0, 24), w: r.width, h: r.height }; })
       .filter((x) => x.w && x.h && x.h < 43.5).map((x) => `${x.n} ${Math.round(x.w)}×${Math.round(x.h)}`));
     expect(smallMe).toEqual([]);
+    await page.keyboard.press('Escape');
 
     // Today: one of the two chosen sentences, verbatim.
     await nav().getByRole('button', { name: 'اليوم', exact: true }).click();
@@ -491,8 +504,8 @@ test.describe('the redesign switch', () => {
     await page.waitForTimeout(300);
     await expect(page.getByTestId('today-words')).toHaveCount(0);
 
-    // Me: a count (never the sentence); «أرجِعها كلها» asks first, then the sentence can come back.
-    await nav().getByRole('button', { name: 'أنا', exact: true }).click();
+    // The privacy sheet: a count (never the sentence); «أرجِعها كلها» asks first, then the sentence can come back.
+    await fromMenu(page, 'privacy');
     const hidden = page.getByTestId('words-hidden');
     await expect(hidden).toContainText('١');
     await expect(hidden).not.toContainText(text!.trim());
@@ -500,14 +513,16 @@ test.describe('the redesign switch', () => {
     await page.getByTestId('words-confirm-reset').getByRole('button', { name: 'أرجِعها' }).click();
     await expect(page.getByTestId('words-hidden')).toHaveCount(0);
     expect(bodies.find((b) => b.url === 'reset')!.body).toEqual({});                // no kinds from the screen
+    await page.keyboard.press('Escape');
     await nav().getByRole('button', { name: 'اليوم', exact: true }).click();
     await expect(page.getByTestId('today-words-text')).toHaveText(text!);
 
     // Off: asks once; then nothing on Today.
-    await nav().getByRole('button', { name: 'أنا', exact: true }).click();
+    await fromMenu(page, 'privacy');
     await page.getByTestId('me-words').getByRole('switch').click();
     await page.getByTestId('words-confirm-off').getByRole('button', { name: 'أغلقها' }).click();
     await expect(page.getByTestId('me-words').getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+    await page.keyboard.press('Escape');
     await nav().getByRole('button', { name: 'اليوم', exact: true }).click();
     await expect(page.getByTestId('today-step')).toBeVisible();
     await page.waitForTimeout(300);
@@ -714,8 +729,8 @@ test.describe('the redesign switch', () => {
       await expect(page.getByTestId('mirror-patterns')).toHaveCount(0);
     }
 
-    // Me: the switch, off until turned on; it writes the consent (DISCOVERIES only), 44×44.
-    await tab('أنا');
+    // The privacy sheet: the switch, off until turned on; it writes the consent (DISCOVERIES only), 44×44.
+    await fromMenu(page, 'privacy');
     const section = page.getByTestId('me-patterns');
     await expect(section).toContainText('أنماط في أيامك');
     const sw = section.getByRole('switch', { name: 'أنماط في أيامك' });
@@ -776,4 +791,140 @@ test.describe('the redesign switch in Pi Browser', () => {
     for (const s of sizes) expect(s).toBeGreaterThanOrEqual(44);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
   });
+});
+
+// «Me» made short; the side menu (docs/ME_DRAWER_DESIGN.md §9). Arabic and English, at the Pi Browser width.
+test.describe('the side menu and the short Me', () => {
+  test.skip(!configured, 'needs JWT_SECRET + LIFE_REDESIGN_ENABLED=true + LIFE_REDESIGN_USERS containing e2e_redesign');
+  test.use({ viewport: { width: 390, height: 844 }, userAgent: PI_BROWSER_UA, isMobile: true, hasTouch: true });
+
+  /** Every control inside `scope` that is smaller than 44 on either side, and any field under 16 px. */
+  const tooSmall = (page: Page, scope: string) => page.evaluate((sel) => {
+    const out: string[] = [];
+    const box = document.querySelector(sel);
+    if (!box) return [`no ${sel}`];
+    for (const el of box.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, summary, [role="switch"]')) {
+      if (el.closest('[data-reused]')) continue;   // reused parts keep their own sizes (as the Me test always allowed)
+      const r = el.getBoundingClientRect(); if (!r.width || !r.height) continue;
+      if (Math.min(r.width, r.height) < 43.5) out.push(`${el.tagName} «${(el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 24)}» ${Math.round(r.width)}×${Math.round(r.height)}`);
+      if (el.matches('input, select, textarea') && parseFloat(getComputedStyle(el).fontSize) < 16) out.push(`${el.tagName} font ${getComputedStyle(el).fontSize}`);
+    }
+    return out;
+  }, scope);
+  const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+
+  // The size comes from ONE rule for the whole app (src/app/layout.tsx: every button, select and switch at least
+  // 44×44; every field 16 px), not from each component. This test is what shows it reaches the controls that
+  // appear only once a summary is opened — the memory editor and both measure forms (review of #171).
+  test('the journey sheet with a summary opened: memory editing and both measure forms — every control 44×44, every field 16 px, nothing sideways (review of #171)', async ({ context, page }) => {
+    await signIn(context, page, LISTED, await sign(LISTED));
+    const at = new Date(Date.now() - 3 * 86_400_000).toISOString();
+    await page.route('**/api/bff/life/journey', (r) => r.fulfill(ok({ keeping: true, entries: [
+      { id: 'e1', problem: 'Phone at night', understanding: 'u', step: 'Phone in the kitchen', step_outcome: null, created_at: at, helped: 'A walk' },
+      { id: 'e2', problem: 'Late lunch', understanding: 'u', step: null, step_outcome: null, created_at: at,
+        measure_kind: 'RATING_1_5', measure_label: 'Energy', measure_period: 'DAY', baseline_value: 2, baseline_at: at },
+    ] })));
+    await page.goto('/app');
+    const sheet = await fromMenu(page, 'journey');
+    const check = async (what: string) => {
+      expect(await tooSmall(page, '[data-testid="journey-sheet"]'), what).toEqual([]);
+      expect(await sideways(page), what).toBe(true);
+    };
+
+    await sheet.getByText('Phone at night').click();
+    await expect(sheet.getByRole('button', { name: 'Edit what Life remembers' })).toBeVisible();
+    await check('summary opened');
+    await sheet.getByRole('button', { name: 'Edit what Life remembers' }).click();
+    await expect(sheet.locator('textarea').first()).toBeVisible();
+    await check('memory editing (fields, feelings, save, cancel)');
+    await sheet.getByRole('button', { name: 'Cancel' }).click();
+    await sheet.getByRole('button', { name: '+ Record a measure (optional)' }).click();
+    await sheet.getByRole('button', { name: 'A rating from 1 to 5' }).click();
+    await check('measure, before (label, kind, period, 1–5, save, skip)');
+
+    await sheet.getByText('Phone at night').click();                    // close it; open the measured one
+    await sheet.getByText('Late lunch').click();
+    await check('a measured summary');
+    await sheet.getByRole('button', { name: 'Record it again now' }).click();
+    await expect(sheet.getByRole('group').first()).toBeVisible();
+    await check('measure, later (1–5, save, unknown, not measured, skip)');
+  });
+
+  for (const lang of [
+    { code: 'ar', tabs: ['اليوم', 'أهدافي', 'عدسة', 'أنا'], side: 'right' as const, privacy: 'الخصوصية وما يقرأه المدرب', all: 'كل الإعدادات' },
+    { code: 'en', tabs: ['Today', 'My goals', 'Lens', 'Me'], side: 'left' as const, privacy: 'Privacy and what the coach reads', all: 'All settings' },
+  ]) {
+    test(`${lang.code}: ☰ in the header of all four tabs (not on the coach card); the menu from the ${lang.side}; 44×44; nothing sideways; every part of the old Me reachable`, async ({ context, page }) => {
+      await signIn(context, page, LISTED, await sign(LISTED), lang.code);
+      await page.route('**/api/bff/life/skills', (r) => r.fulfill(ok({ skills: ['A', 'B', 'C', 'D'].map((n, i) => ({ id: `s${i}`, name: n, level: 'LEARNING', source: 'SELF_DECLARED', created_at: '', updated_at: '' })) })));
+      await page.route('**/api/bff/life/conversations', (r) => r.fulfill(ok({ keeping: true, configured: true, conversations: [
+        { id: 'c1', created_at: new Date().toISOString(), updated_at: new Date().toISOString(), readable: true, preview: 'a kept talk', message_count: 4 },
+      ] })));
+      await page.goto('/app');
+      const nav = page.getByRole('navigation').last();
+
+      // ☰ in the header, the same control on every tab; the coach card has none.
+      await expect(page.getByTestId('today-coach')).toBeVisible();
+      await expect(page.getByTestId('today-coach').getByText('☰')).toHaveCount(0);
+      for (const t of lang.tabs) {
+        await nav.getByRole('button', { name: t, exact: true }).click();
+        const b = page.locator('header').getByTestId('menu-button');
+        await expect(b).toBeVisible();
+        const r = (await b.boundingBox())!;
+        expect(Math.min(r.width, r.height)).toBeGreaterThanOrEqual(43.5);
+        await expect(page.getByTestId('menu-button')).toHaveCount(1);
+      }
+
+      // The menu: from the reading side, focus inside, 44×44, nothing sideways.
+      await page.getByTestId('menu-button').click();
+      const menu = page.getByTestId('side-menu');
+      await expect(menu).toBeVisible();
+      await expect(page.getByTestId('menu-button')).toHaveAttribute('aria-expanded', 'true');
+      await expect(menu.getByText('a kept talk')).toBeVisible();
+      const m = (await menu.boundingBox())!;
+      const vw = page.viewportSize()!.width;
+      if (lang.side === 'right') expect(Math.abs(m.x + m.width - vw)).toBeLessThanOrEqual(1);
+      else expect(m.x).toBeLessThanOrEqual(1);
+      expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="side-menu"]'))).toBe(true);
+      expect(await tooSmall(page, '[data-testid="side-menu"]')).toEqual([]);
+      expect(await sideways(page)).toBe(true);
+      await page.keyboard.press('Escape');
+      await expect(menu).toHaveCount(0);
+      await expect(page.getByTestId('menu-button')).toBeFocused();
+
+      // Each sheet from the menu: one dialog, 44×44, nothing sideways; closing it gives focus back to ☰.
+      for (const item of ['journey', 'skills', 'privacy', 'pro'] as const) {
+        const sheet = await fromMenu(page, item);
+        await expect(page.getByRole('dialog')).toHaveCount(1);
+        if (item === 'privacy') {
+          await expect(sheet).toContainText(lang.privacy);
+          for (const id of ['me-privacy', 'me-words', 'me-patterns']) await expect(sheet.getByTestId(id)).toBeVisible();
+        }
+        expect(await tooSmall(page, `[data-testid="${item}-sheet"]`)).toEqual([]);
+        expect(await sideways(page)).toBe(true);
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await expect(page.getByTestId('menu-button')).toBeFocused();
+      }
+
+      // Me, short: identity, skills (3, then +1), counts, budget, «All settings». Settings from both ways in.
+      await nav.getByRole('button', { name: lang.tabs[3], exact: true }).click();
+      await expect(page.getByTestId('me-skills-more')).toBeVisible();
+      await expect(page.getByTestId('me-skills').getByText('D', { exact: true })).toHaveCount(0);
+      for (const gone of ['me-privacy', 'me-words', 'me-patterns', 'me-settings', 'me-delete']) await expect(page.getByTestId(gone)).toHaveCount(0);
+      expect(await tooSmall(page, 'main')).toEqual([]);
+      expect(await sideways(page)).toBe(true);
+      await page.getByRole('button', { name: lang.all }).click();
+      const settings = page.getByTestId('settings-sheet');
+      for (const id of ['me-settings', 'me-more', 'me-delete']) await expect(settings.getByTestId(id)).toBeAttached();
+      expect(await tooSmall(page, '[data-testid="settings-sheet"]')).toEqual([]);
+      expect(await sideways(page)).toBe(true);
+      await page.keyboard.press('Escape');
+      await page.getByTestId('menu-button').click();
+      await page.getByTestId('menu-settings').click();
+      await expect(page.getByTestId('side-menu')).toHaveCount(0);
+      await expect(page.getByTestId('settings-sheet')).toBeVisible();
+      await expect(page.getByRole('dialog')).toHaveCount(1);
+    });
+  }
 });

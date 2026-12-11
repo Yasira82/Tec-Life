@@ -59,7 +59,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
 
-const today = () => render(<TodayView onTalk={vi.fn()} onContinue={vi.fn()} onGoals={vi.fn()} onMenu={vi.fn()} onJourney={vi.fn()} />);
+const today = () => render(<TodayView onTalk={vi.fn()} onContinue={vi.fn()} onGoals={vi.fn()} onJourney={vi.fn()} />);
 const writes = () => calls.filter((c) => c.method !== 'GET');
 
 describe('Today — one sentence under a stuck step', () => {

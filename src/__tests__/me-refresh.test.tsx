@@ -1,5 +1,8 @@
 /**
- * The Me screen never shows what is no longer true (owner review of the redesign chain, 28 Nov 2026):
+ * The Me screen never shows what is no longer true (owner review of the redesign chain, 28 Nov 2026).
+ * Since the side menu (docs/ME_DRAWER_DESIGN.md §7) the keep switches live in the privacy sheet, opened from
+ * ☰; the shell raises Me's version when the sheet deletes something. These tests render the real shell, so
+ * they pin that wiring, not a copy of it:
  *   1. after the journey is turned off and the server confirmed it, «I'm becoming…» and the counts are
  *      read again from the source — on a refusal, nothing is re-read and nothing changes;
  *   2. counts that cannot be read say so, with a retry — never 0; at a read cap they say «at least»;
@@ -9,7 +12,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within, act } from '@testing-library/react';
 import React from 'react';
-import { MeView } from '../app/app/redesign/me/MeView';
+import { Shell } from '../app/app/redesign/NewApp';
 import { meCopy } from '@/lib/life/me-copy';
 import { en } from '@/lib/i18n/dictionaries/en';
 
@@ -90,10 +93,21 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-const view = () => render(<MeView isPro={false} daysRemaining={null} onOpenJourney={vi.fn()} />);
+/** The shell, on Me. `beforeMe` runs after the first screen (Today) has made its reads, before Me makes its own. */
+const view = (beforeMe?: () => void) => {
+  render(<Shell />);
+  beforeMe?.();
+  fireEvent.click(screen.getByRole('button', { name: en.life.v2.tabs.me }));
+};
+const openPrivacy = () => {
+  if (screen.queryByTestId('privacy-sheet')) return;
+  fireEvent.click(screen.getByTestId('menu-button'));
+  fireEvent.click(screen.getByTestId('menu-item-privacy'));
+};
 const counts = () => screen.getByTestId('journey-counts').textContent;
 const reads = (url: string) => calls.filter((c) => c.url === url && c.method === 'GET').length;
 const turnOff = async (name: string) => {
+  openPrivacy();
   fireEvent.click(await screen.findByRole('switch', { name }));
   const box = await screen.findByTestId(`confirm-off-${name === m.keepJourney ? 'JOURNEY' : 'CONVERSATIONS'}`);
   await waitFor(() => expect(box.getAttribute('data-phase')).toBe('ready'));
@@ -141,8 +155,7 @@ describe('1 — after a keep switch is turned off', () => {
 
 describe('1b — a read started before the deletion that answers after it (owner review of 2e0f43f)', () => {
   it('the old counts never come back over the new ones', async () => {
-    hold = { url: '/api/bff/life/conversations', held: false };
-    view();
+    view(() => { hold = { url: '/api/bff/life/conversations', held: false }; });
     // The first count read is in flight: its journey answer (3 summaries) is in, its conversations held.
     await waitFor(() => expect(hold!.held).toBe(true));
     expect(screen.getByTestId('journey-counts').getAttribute('aria-busy')).toBe('true');
@@ -203,8 +216,7 @@ describe('3 — the skills list', () => {
   });
 
   it('a read started before the edit that answers after it never puts the older list back (owner review of e41a4b1)', async () => {
-    hold = { url: '/api/bff/life/skills', held: false };
-    view();
+    view(() => { hold = { url: '/api/bff/life/skills', held: false }; });
     // The list's first read is in flight, holding the list as it was: «Writing» only.
     await waitFor(() => expect(hold!.held).toBe(true));
     const list = screen.getByTestId('me-skills');

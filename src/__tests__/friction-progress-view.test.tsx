@@ -53,7 +53,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
 
 const today = (o: Partial<React.ComponentProps<typeof TodayView>> = {}) =>
-  render(<TodayView onTalk={vi.fn()} onContinue={vi.fn()} onGoals={vi.fn()} onMenu={vi.fn()} onJourney={vi.fn()} {...o} />);
+  render(<TodayView onTalk={vi.fn()} onContinue={vi.fn()} onGoals={vi.fn()} onJourney={vi.fn()} {...o} />);
 /** Wait until Today has read everything the friction point depends on. */
 const settled = () => waitFor(() => expect(calls.some((c) => c.url === '/api/bff/life/goals/last-progress')).toBe(true));
 
@@ -193,7 +193,7 @@ describe('My goals — the goal\'s one state', () => {
 describe('Arabic', () => {
   it('the state in Arabic, the date and the days in Arabic digits', async () => {
     localStorage.setItem('tec_locale', 'ar');
-    render(<LocaleProvider><TodayView onTalk={vi.fn()} onContinue={vi.fn()} onGoals={vi.fn()} onMenu={vi.fn()} onJourney={vi.fn()} /></LocaleProvider>);
+    render(<LocaleProvider><TodayView onTalk={vi.fn()} onContinue={vi.fn()} onGoals={vi.fn()} onJourney={vi.fn()} /></LocaleProvider>);
     const card = await screen.findByTestId('today-friction');
     expect(card.textContent).toContain('آخر تقدّم سُجّل في هذا الهدف كان يوم');
     expect(card.textContent).toContain('٢٠ يومًا');

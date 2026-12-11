@@ -36,22 +36,27 @@ function saveFile(name: string, data: unknown) {
   URL.revokeObjectURL(url);
 }
 
-export function JourneyView({ onContinue, onMakeGoal, embedded = false }: {
-  onContinue?: (r: Resume) => void; onMakeGoal?: (step: string) => void; embedded?: boolean;
+/**
+ * `only` (the redesign's side menu, docs/ME_DRAWER_DESIGN.md §4): one half, without the two tabs, and only
+ * that half is read — the summaries in their own sheet, the conversations in the menu itself. Without it, the
+ * old design's view is unchanged. (Every button's 44×44 comes from the app's one rule in src/app/layout.tsx.)
+ */
+export function JourneyView({ onContinue, onMakeGoal, embedded = false, only }: {
+  onContinue?: (r: Resume) => void; onMakeGoal?: (step: string) => void; embedded?: boolean; only?: Tab;
 }) {
   const { locale } = useTranslation();
   const s = sessionCopy(locale);
   const [journey, setJourney] = useState<Journey | null>(null);
   const [convs, setConvs]     = useState<Conversations | null>(null);
-  const [tab, setTab]         = useState<Tab>('summaries');
+  const [tab, setTab]         = useState<Tab>(only ?? 'summaries');
   const [open, setOpen]       = useState<string | null>(null);   // the item whose details show
   const [armed, setArmed]     = useState<string | null>(null);   // the item one tap from deletion
   const [opening, setOpening] = useState<string | null>(null);
   const [openFailed, setOpenFailed] = useState<string | null>(null);
   const [deleteFailed, setDeleteFailed] = useState<string | null>(null);
 
-  useEffect(() => { void readJourney().then(setJourney); }, []);
-  useEffect(() => { void listConversations().then(setConvs); }, []);
+  useEffect(() => { if (only !== 'conversations') void readJourney().then(setJourney); }, [only]);
+  useEffect(() => { if (only !== 'summaries') void listConversations().then(setConvs); }, [only]);
   useEffect(() => {
     if (!armed) return;
     const id = setTimeout(() => setArmed(null), 6000);
@@ -66,7 +71,8 @@ export function JourneyView({ onContinue, onMakeGoal, embedded = false }: {
   const kept = convs?.conversations ?? [];
   const showConvTab = !!convs && (convs.keeping || kept.length > 0);
   // Unreadable is not the same as empty: with nothing readable, show nothing at all.
-  if (!journey && !showConvTab) return null;
+  if (only === 'summaries' ? !journey : only === 'conversations' ? !showConvTab : !journey && !showConvTab) return null;
+  const tabs = showConvTab && !only;
 
   const removeEntry = async (id: string) => {
     if (armed !== id) { setArmed(id); return; }
@@ -129,7 +135,7 @@ export function JourneyView({ onContinue, onMakeGoal, embedded = false }: {
   return (
     <section style={embedded ? undefined : { ...card, marginTop: 16 }} aria-label={s.jTitle}>
       {!embedded && <div style={{ fontSize: 15, fontWeight: 800, color: C.text, marginBottom: 10 }}>{s.jTitle}</div>}
-      {showConvTab && (
+      {tabs && (
         <div role="tablist" onKeyDown={onTabKey} style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
           {tabBtn('summaries', s.jSummaries, entries.length)}
           {tabBtn('conversations', s.cTitle, kept.length)}
@@ -137,7 +143,7 @@ export function JourneyView({ onContinue, onMakeGoal, embedded = false }: {
       )}
 
       {tab === 'summaries' && (
-        <div role={showConvTab ? 'tabpanel' : undefined}>
+        <div role={tabs ? 'tabpanel' : undefined}>
           {journey && !journey.keeping && <div style={{ fontSize: 12, color: C.subtext, marginTop: 4 }}>{s.jOff}</div>}
           {entries.length === 0 ? (
             <div style={{ fontSize: 13, color: C.subtext, marginTop: 8 }}>{s.jEmpty}</div>
@@ -179,7 +185,7 @@ export function JourneyView({ onContinue, onMakeGoal, embedded = false }: {
       )}
 
       {tab === 'conversations' && showConvTab && (
-        <div role="tabpanel" id="journey-tabpanel" aria-labelledby={`journey-tab-${tab}`}>
+        <div role={tabs ? 'tabpanel' : undefined} id={tabs ? 'journey-tabpanel' : undefined} aria-labelledby={tabs ? `journey-tab-${tab}` : undefined}>
           {kept.length === 0 ? (
             <div style={{ fontSize: 13, color: C.subtext, marginTop: 8 }}>{s.cEmpty}</div>
           ) : (

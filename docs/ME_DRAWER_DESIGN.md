@@ -1,6 +1,7 @@
 # «Me» made short; the side menu made like a chat app's
 
-> **Status:** Draft, 11 Dec 2026. Nothing here is built, merged, deployed or approved.
+> **Status:** Design approved by the reviewer and merged by the owner (#170, `2df0035`, 11 Dec 2026).
+> Implementation: #171, under review — not merged or deployed.
 > **Owner's request (11 Dec):** «Me» is too long and not organised; move its parts into the ☰ menu, organised like
 > ChatGPT's side menu.
 > **Decisions fixed by the owner on review of the plan (11 Dec):** §2 (D-M1 – D-M3) and the list in §1.

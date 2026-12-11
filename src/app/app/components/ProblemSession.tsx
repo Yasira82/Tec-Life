@@ -64,7 +64,24 @@ const ghostBtn = {
 /** A kept conversation to continue: its id and its messages so far. */
 export interface Resume { id: string; messages: Turn[] }
 
-export function ProblemSession({ onClose, resume, onMenu }: { onClose: () => void; resume?: Resume; onMenu?: () => void }) {
+/**
+ * `menuInHeader`: the redesign puts ☰ in its own header (docs/ME_DRAWER_DESIGN.md §1), so the session does not
+ * draw a second one. `onMenu` still opens the menu from the memory strip's «edit» link.
+ *
+ * `privacyVersion`: raised by the redesign's shell when its privacy sheet closes. The privacy sheet can now be
+ * opened in the middle of a conversation, so the session reads its journey and its full-conversation setting
+ * again — the words on the screen are kept. On that re-read, «keep the full conversation» follows the setting
+ * both ways and a read that fails counts as OFF (P6): nothing is saved on a guess. The newest read wins.
+ *
+ * Saving is decided at the moment of saving, never by the state a reply started with (review of #171 round 2):
+ * the decision lives in a ref; a re-read closes it AT ONCE and only its answer can open it again. A reply that
+ * arrives while the re-read is out is not saved then; if the answer is ON, the conversation as it stands is
+ * saved once, so nothing is lost; if it is OFF or unreadable, it is never saved. The old journey is hidden
+ * while it is read again.
+ */
+export function ProblemSession({ onClose, resume, onMenu, menuInHeader = false, privacyVersion = 0 }: {
+  onClose: () => void; resume?: Resume; onMenu?: () => void; menuInHeader?: boolean; privacyVersion?: number;
+}) {
   const { locale } = useTranslation();
   const s = sessionCopy(locale);
 
@@ -93,24 +110,49 @@ export function ProblemSession({ onClose, resume, onMenu }: { onClose: () => voi
   const [correcting, setCorrecting] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
 
-  useEffect(() => { void readJourney().then(setJourney); }, []);
+  // The version the session opened with: its first reads behave as they always did; a later one is a re-read.
+  const openedAt = useRef(privacyVersion);
+  const journeyReads = useRef(0);
+  useEffect(() => {
+    const n = ++journeyReads.current;
+    if (privacyVersion !== openedAt.current) setJourney(null);   // nothing withdrawn stays on the screen meanwhile
+    void readJourney().then((j) => { if (n === journeyReads.current) setJourney(j); });
+  }, [privacyVersion]);
   // Full conversations: kept only while the person has turned it on.
   const convId = useRef<string>(resume?.id ?? newConversationId());
   const [keepingFull, setKeepingFull] = useState(!!resume);
+  // The decision itself, read when a save happens — a reply's closure may be older than the person's choice.
+  const keepingNow = useRef(!!resume);
+  const setKeeping = (on: boolean) => { keepingNow.current = on; setKeepingFull(on); };
   const [fullAvailable, setFullAvailable] = useState(false);
   const [fullSaveFailed, setFullSaveFailed] = useState(false);
-  useEffect(() => {
-    void listConversations().then((c) => {
-      if (!c) return;
-      setFullAvailable(c.configured);
-      if (c.keeping && c.configured) setKeepingFull(true);
-    });
-  }, []);
-  const turnFullOn = async () => { if (await turnConversationsOn()) setKeepingFull(true); };
+  const checking = useRef(false);        // a re-read is out
+  // The conversation a held-back save would have written — the payload itself, not a render-time copy of the
+  // turns, which React may not have updated yet when the re-read answers (review of #171 round 3).
+  const missedTurns = useRef<Turn[] | null>(null);
   const keepFull = async (all: Turn[]) => {
-    if (!keepingFull) return;
+    if (!keepingNow.current) { if (checking.current) missedTurns.current = all; return; }
     setFullSaveFailed(!(await saveConversation(convId.current, all)));
   };
+  const convReads = useRef(0);
+  useEffect(() => {
+    const n = ++convReads.current;
+    const reread = privacyVersion !== openedAt.current;
+    if (reread) { checking.current = true; setKeeping(false); }   // closed at once, until the answer says otherwise
+    void listConversations().then((c) => {
+      if (n !== convReads.current) return;
+      checking.current = false;
+      const missed = missedTurns.current;
+      missedTurns.current = null;
+      if (!c) { if (reread) setKeeping(false); return; }
+      setFullAvailable(c.configured);
+      if (c.keeping && c.configured) {
+        setKeeping(true);
+        if (missed) void keepFull(missed);                        // still ON: save what was held back, once
+      } else if (reread) setKeeping(false);
+    });
+  }, [privacyVersion]);
+  const turnFullOn = async () => { if (await turnConversationsOn()) setKeeping(true); };
   const last = journey?.keeping ? journey.entries[0] : undefined;
   // Not when continuing a kept conversation: the person is already back in it.
   const askLastStep = !resume && !!last?.step && !last.step_outcome && !answered;
@@ -233,7 +275,7 @@ export function ProblemSession({ onClose, resume, onMenu }: { onClose: () => voi
 
   return (
     <section aria-live="polite" style={{ ...card, marginTop: 16 }}>
-      {onMenu && (
+      {onMenu && !menuInHeader && (
         <div style={{ display: 'flex', justifyContent: 'flex-start', marginBottom: 10 }}>
           <MenuButton onClick={onMenu} />
         </div>
