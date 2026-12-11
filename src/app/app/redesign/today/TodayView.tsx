@@ -243,7 +243,9 @@ function StepCard({ journey, onAnswered }: { journey: Journey; onAnswered: (id: 
       </div>
       {saved === 'saved' && <div role="status" style={{ fontSize: 12.5, color: C.subtext }}>{c.saved}</div>}
       {saved === 'failed' && <div role="alert" style={{ fontSize: 12.5, color: C.text }}>{c.failed}</div>}
-      <div data-testid="today-week" style={{ fontSize: 13, color: C.subtext, lineHeight: 1.6 }}>{localDigits(locale, c.week(review.done, review.partly))}</div>
+      {/* The week, then how it compares with the week before — the old card's two sentences (stepCopy), so nothing it
+          said is lost when the old design goes (docs/OLD_DESIGN_REMOVAL_REVIEW.md §3). A slower week is never a loss. */}
+      <div data-testid="today-week" style={{ fontSize: 13, color: C.subtext, lineHeight: 1.6 }}>{localDigits(locale, `${c.week(review.done, review.partly)} ${c.trend[review.trend](review.before)}`)}</div>
     </div>
   );
 }
