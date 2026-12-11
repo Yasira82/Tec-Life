@@ -164,6 +164,23 @@ describe('countRedesignSeenToday', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('only 400, 401, 403 and 429 release the day — each given before the count; every other 4xx keeps it (re-review of #163)', async () => {
+    for (const status of [400, 401, 403, 429]) {
+      localStorage.clear(); fetchMock.mockClear();
+      fetchMock.mockResolvedValueOnce({ ok: false, status } as Response);
+      countRedesignSeenToday(DAY); await flush();
+      expect(localStorage.getItem(REDESIGN_SEEN_KEY)).toBeNull();
+    }
+    for (const status of [404, 408, 409, 413, 422]) {
+      localStorage.clear(); fetchMock.mockClear();
+      fetchMock.mockResolvedValueOnce({ ok: false, status } as Response);
+      countRedesignSeenToday(DAY); await flush();
+      countRedesignSeenToday(DAY); await flush();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(localStorage.getItem(REDESIGN_SEEN_KEY)?.startsWith('2026-12-10~')).toBe(true);
+    }
+  });
+
   it('a count refused while reserved (4xx) releases the day — the next load tries again', async () => {
     fetchMock.mockResolvedValueOnce({ ok: false, status: 429 } as Response);
     countRedesignSeenToday(DAY); await flush();

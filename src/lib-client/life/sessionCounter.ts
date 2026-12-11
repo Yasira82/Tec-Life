@@ -36,11 +36,15 @@ export const REDESIGN_SEEN_KEY = 'life_r_seen_day';
  *    the first one's reservation. A browser WITHOUT Web Locks sends nothing (re-review of #163): read-write-reread
  *    on localStorage is not atomic across tabs, so it cannot promise one count. Every browser Life targets has them
  *    (Pi Browser is Chromium; Safari since 15.4) — this is an under-count on old browsers, never a double count.
- *  · Only a count the service REFUSED (a 4xx) releases the reservation, so the next load tries again. A 5xx, a lost
- *    answer or a tab closed while the count is in flight leave the outcome unknown: the reservation stands for the
- *    day — an under-count at worst, never a double one.
+ *  · Only an answer proven to come BEFORE the count (400, 401, 403, 429 — traced at the release below) releases the
+ *    reservation, so the next load tries again. Every other answer — a 5xx, any other 4xx, a lost answer, a tab
+ *    closed while the count is in flight — leaves the outcome unknown: the reservation stands for the day. An
+ *    under-count at worst, never a double one.
  *  · Fire and forget, like every count here: it never throws and never waits.
  */
+/** The answers that prove `r_seen` was NOT recorded — see the trace at the release below. */
+const RELEASED_ON = new Set([400, 401, 403, 429]);
+
 export function countRedesignSeenToday(now: Date = new Date()): void {
   try {
     const day = now.toISOString().slice(0, 10);
@@ -62,11 +66,16 @@ export function countRedesignSeenToday(now: Date = new Date()): void {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ metric: 'r_seen' }),
       }).then((res) => {
-        // Only a 4xx proves the count was NOT recorded (the service refused it: unknown metric, no session, rate
-        // limit) — then the day is released and the next load tries again. A 5xx may come from the gateway after the
-        // service counted (502/504), and a network error may be a lost answer: the outcome is unknown, so the
-        // reservation stands for the day (re-review of #163) — an under-count at worst, never a second count.
-        if (res.status >= 400 && res.status < 500) return release();
+        // Only these answers are released, because each is given BEFORE the count on its path (traced 11 Dec 2026,
+        // re-review of #163) — so the next load may try again:
+        //   400  the BFF route (metric not in the closed set) and the service (isSessionMetric), both before count
+        //   401  the BFF (no token), the gateway's jwtAuthMiddleware (before registerProxies), the service's requireToken
+        //   403  Life's middleware.ts (CSRF / origin), before the route runs
+        //   429  the gateway's rateLimiter (registered before registerProxies), so the service never saw it
+        // Anything else is an unknown outcome and the reservation stands for the day — an under-count at worst, never
+        // a second count: a 5xx (the gateway answers 502/504 after the service may have counted), a network error
+        // (a lost answer), and any other 4xx nobody has traced (404, 408, 409, 413…).
+        if (RELEASED_ON.has(res.status)) return release();
         if (!res.ok) return;
         try { localStorage.setItem(REDESIGN_SEEN_KEY, day); } catch { /* the reservation stands for the day */ }
       }).catch(() => { /* answer lost: unknown outcome, the reservation stands for the day */ });
