@@ -1,6 +1,7 @@
 # Idempotent saves — a goal or a kept summary is created once, whatever the network does
 
-> **Status:** Draft, 11 Dec 2026. Nothing here is built, merged, deployed or approved.
+> **Status:** Draft, rev. 2 (11 Dec 2026, after the first review). The changes: §2 steps 2–4, §2.1, §2.2, §5's first
+> points, and §7. Nothing here is built, merged, deployed or approved.
 > **Source:** the gap that #160 and #161 left open, and recorded under "Not covered": if the connection drops after
 > the server saved but before the answer arrives, the outcome is undetermined.
 > **Repositories:** `tec-core-backend` (`tec-life-service`), then `Tec-Life`. Two PRs, two approvals.
@@ -45,22 +46,53 @@ PostgreSQL allows any number of NULLs in a unique index, so rows without a key (
 without the header) are unaffected.
 
 **On a create with a key:**
-1. Insert the row with `client_key`, exactly as today.
-2. If the insert fails on that unique index (Prisma `P2002` on `client_key`), the same person already created
-   this intent. The transaction is aborted. **Outside it**, the row is read by `(user_id, client_key)` and
-   returned with `replayed: true`:
+1. Insert the row with `client_key`, on whichever path creates it today (§2.1).
+2. If the insert fails on **that** unique index, the same person already created this intent. The check is Prisma
+   `P2002` whose `meta.target` names `user_id, client_key`. A `P2002` on any other constraint is rethrown, as
+   today. The transaction that failed is aborted and is not used again.
+3. **In a new query, outside that transaction**, the row is read with `WHERE user_id = <the verified owner> AND
+   client_key = <the key>`. Both conditions are always present.
+   - The owner is the one taken from the token for this request (`resolveUserId`), never from the body or the key.
+   - A row of another person can never be returned, even if a key collided. The read has no path without
+     `user_id`, and the index is per `(user_id, client_key)`, so another person's identical key is simply their
+     own new row (§7).
+   - If that read finds no row, the first save was deleted in between (a delete, JOURNEY off, or the purge). The
+     answer is then the error the write path would give now: for the journey, 403 when the consent is off. It is
+     **never** a success.
+4. The service function returns a **distinct internal result**, `{ row, replayed: boolean }`. The controller uses
+   `replayed` to skip its own side effects (§2.2). The public answer keeps the agreed envelope (D-I3):
    - same status (200 or 201);
    - same envelope, `{ success: true, data: { goal | entry }, replayed: true }`;
    - no second audit row;
    - no second `recordIntent`;
    - no second `j_kept` count.
-3. A key that is not a UUID → **400**, before anything is written. Its shape is checked, and it is never logged.
+5. A key that is not a UUID → **400**, before anything is written. Its shape is checked, and it is never logged.
 
-**Why the index and not a check under the person lock.** `personWrite` takes the person key **SHARED**
-(`life.service.ts`), so two writes of one person run at the same time. A "look first, then insert" under that
-lock lets two concurrent retries both insert. The unique index is the only guard that holds under concurrency.
-In PostgreSQL the second insert waits for the first to commit, then fails on the index, and the read returns
-the first one's row.
+### 2.1 The database index is the guarantee, on every path
+
+`createGoal` does **not** always take the person lock. On `main` it has two paths:
+- With `dualWriteOn()` and no measure, the create runs inside `personWrite`.
+- Otherwise (a measured goal, or the switch closed) it runs `prisma.lifeGoal.create` **directly**, with no lock.
+
+`addJourneyEntry` runs inside `consentWrite` → `personWrite`. Even there, `personWrite` takes the person key
+**SHARED** (`life.service.ts`), so two writes of one person can run at the same time. The lock is not a guard
+against a duplicate, and this design does not rely on it.
+
+**The unique index is the only guarantee, and it holds on every path**, locked or not. In PostgreSQL, a second
+insert of the same `(user_id, client_key)` waits for the first transaction to commit, then fails on the index.
+Step 3's read then finds the first one's row. If the first transaction rolls back, the second insert succeeds
+instead. Either way there is exactly one row.
+
+### 2.2 Side effects are taken once, by the caller of the insert
+
+| Side effect | Where it runs today | On a replay |
+|---|---|---|
+| `audit(... 'life.journey.added' ...)` | `addJourneyEntry`, after the write | **skipped**: the service returns before it |
+| `recordIntent(userId, 'GOAL_CREATED')` | `createGoal`, after the create | **skipped**: the same |
+| `countUnlessOperator(auth, 'j_kept')` | **the controller**, `POST journey`, after `addJourneyEntry` returns | **skipped**: the controller runs it only when `replayed === false` |
+
+`j_kept` is counted in the controller, not the service. So the service must hand `replayed` back to it, as step 4
+does. A test pins that a replay calls `countUnlessOperator` zero times.
 
 **Why not Redis (the payment pattern).** Life's Redis is optional (`config/env.ts`, the intent window), so a key
 there could be lost while the row stays. The column lives and dies with the row, in the same transaction. There is
@@ -105,10 +137,19 @@ caller header). The backend PR checks this end to end.
 - **D-I3 — the replay's status.** Proposed: the **same** status and envelope, plus `replayed: true`. A client that
   ignores `replayed` (every client today) sees a success, which is the truth.
 
+**Review (rev. 2):** all three are **agreed by the reviewer**.
+- **D-I2** is agreed on one condition: the key's life cycle is explicit (§3's table) and pinned by tests. That
+  means one key per intent, the same key on retry, and a new key when the form reopens or the summary is edited.
+- **D-I3** is agreed on one condition: the contract tests show that no side effect repeats (§2.2, §7).
+
 ## 5. Privacy and data rules
 
-- **The key is random and carries no content.** It is not personal data, it is never logged, and it is never in an
-  audit row.
+- **The key contains no text and no direct identifier.** It is random, made in the browser for one save.
+- **It is still linked to a person's row,** so it is treated like the row itself. No claim is made that it is not
+  personal data. It falls under the same access rules (read only with the verified owner's `user_id`), the same
+  retention, and the same deletion as the row it sits on.
+- **It is never sent to logs or audit rows.** That covers the BFF, the gateway's request log, the service's logger
+  and `AuditLog`. A test checks that a malformed key's 400 does not echo it.
 - **It is deleted with its row:**
   - a goal's delete;
   - a journey entry's delete;
@@ -140,7 +181,14 @@ migration and the service first**, then the page (an old page sends no header an
 - The same key from **another person** → that person's own new row. The key is scoped by `user_id`.
 - Journey: a replay when the journey is at its limit → 200 replay, not "full".
 - Journey: a replay after JOURNEY was turned off → 403, no row.
-- No second audit row, `recordIntent` or `j_kept` on a replay.
+- No second audit row and no second `recordIntent` on a replay. The **controller** test checks that
+  `countUnlessOperator(…, 'j_kept')` is called **once** for two requests with one key.
+- **Both goal paths**, the locked one (`dualWriteOn()`) and the direct `prisma.lifeGoal.create`: one row each, under
+  concurrency.
+- A `P2002` on another constraint is rethrown, not turned into a replay.
+- **The replay read always filters by `user_id`.** A seeded row of person A with key K is never returned to person
+  B sending K; B gets B's own new row.
+- The first save deleted between the conflict and the read → the write path's error, never a success.
 - The migration builds the schema (the CI check that compares migrations to the schema).
 
 **Tec-Life:**
