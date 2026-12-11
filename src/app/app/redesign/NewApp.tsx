@@ -38,8 +38,6 @@ const ICONS: Record<NewTab, IconName> = { today: 'sparkles', goals: 'target', mi
 export function NewApp() {
   // F2: a browser error reported while this shell is on the screen says «design: new».
   useDesignMarker('new');
-  // F3: this browser got the redesign today — one count a UTC day at most (sessionCounter.ts).
-  useEffect(() => { countRedesignSeenToday(); }, []);
   const { t } = useTranslation();
   const { user } = usePiAuth();
   const { plan, daysRemaining } = useSubscription();
@@ -68,6 +66,7 @@ export function NewApp() {
         </header>
 
         <SignInGate>
+          <RedesignSeenToday />
           <GoalPrefillReader onPrefill={(p) => { setPrefill(p); setTab('goals'); }} />
           {inSession && (
             <div hidden={tab !== 'today'}>
@@ -92,6 +91,16 @@ export function NewApp() {
       </div>
     </main>
   );
+}
+
+/**
+ * F3: this browser got the redesign today — one count a UTC day at most (sessionCounter.ts). Rendered INSIDE
+ * SignInGate, so only a person the app opened for is counted: a visitor at the door sends nothing (D-T1-1,
+ * docs/T1_DOOR_DESIGN.md §4 — once the door is the redesign's, the door must not count).
+ */
+export function RedesignSeenToday() {
+  useEffect(() => { countRedesignSeenToday(); }, []);
+  return null;
 }
 
 /** Four tabs, each at least 44×44 (WCAG 2.5.8 and the platforms' own minimum). */

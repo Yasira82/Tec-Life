@@ -198,9 +198,13 @@ describe('countRedesignSeenToday', () => {
     expect(SESSION_METRICS).toContain('r_seen');
   });
 
-  it('the redesign shell counts itself on mount', () => {
+  it('the redesign shell counts itself INSIDE the sign-in gate, never at the door (D-T1-1)', () => {
     const shell = readFileSync('src/app/app/redesign/NewApp.tsx', 'utf8');
-    expect(shell).toMatch(/useEffect\(\(\) => \{ countRedesignSeenToday\(\); \}, \[\]\)/);
+    const gated = shell.slice(shell.indexOf('<SignInGate>'), shell.indexOf('</SignInGate>'));
+    expect(gated).toContain('<RedesignSeenToday />');
+    // The one call is in RedesignSeenToday; nothing in NewApp's own body counts.
+    expect(shell.match(/countRedesignSeenToday\(\)/g)).toHaveLength(1);
+    expect(shell).toMatch(/export function RedesignSeenToday\(\) \{\n  useEffect\(\(\) => \{ countRedesignSeenToday\(\); \}, \[\]\);/);
   });
 });
 
