@@ -126,12 +126,12 @@ export function ProblemSession({ onClose, resume, onMenu, menuInHeader = false, 
   const setKeeping = (on: boolean) => { keepingNow.current = on; setKeepingFull(on); };
   const [fullAvailable, setFullAvailable] = useState(false);
   const [fullSaveFailed, setFullSaveFailed] = useState(false);
-  const turnsNow = useRef(turns);
-  turnsNow.current = turns;
   const checking = useRef(false);        // a re-read is out
-  const missedSave = useRef(false);      // a reply arrived while it was out
+  // The conversation a held-back save would have written — the payload itself, not a render-time copy of the
+  // turns, which React may not have updated yet when the re-read answers (review of #171 round 3).
+  const missedTurns = useRef<Turn[] | null>(null);
   const keepFull = async (all: Turn[]) => {
-    if (!keepingNow.current) { if (checking.current) missedSave.current = true; return; }
+    if (!keepingNow.current) { if (checking.current) missedTurns.current = all; return; }
     setFullSaveFailed(!(await saveConversation(convId.current, all)));
   };
   const convReads = useRef(0);
@@ -142,13 +142,13 @@ export function ProblemSession({ onClose, resume, onMenu, menuInHeader = false, 
     void listConversations().then((c) => {
       if (n !== convReads.current) return;
       checking.current = false;
-      const missed = missedSave.current;
-      missedSave.current = false;
+      const missed = missedTurns.current;
+      missedTurns.current = null;
       if (!c) { if (reread) setKeeping(false); return; }
       setFullAvailable(c.configured);
       if (c.keeping && c.configured) {
         setKeeping(true);
-        if (missed) void keepFull(turnsNow.current);              // still ON: save what was held back, once
+        if (missed) void keepFull(missed);                        // still ON: save what was held back, once
       } else if (reread) setKeeping(false);
     });
   }, [privacyVersion]);

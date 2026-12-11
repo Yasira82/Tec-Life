@@ -198,6 +198,27 @@ describe('a reply on its way while privacy changes (review of #171 round 2)', ()
     expect(saves()).toBe(1);
   });
 
+  it('the reply and the ON answer land in the same tick, before React renders: the catch-up save still carries the reply (review of #171 round 3)', async () => {
+    const { rerender } = render(session(0));
+    await waitFor(() => expect(convGets).toBe(1));
+    await sendHeld('sent while on');
+    rereadHold = { held: false };
+    rerender(session(1));
+    await waitFor(() => expect(rereadHold!.held).toBe(true));
+    // Both answers inside ONE act with only microtasks between them: React has not rendered the reply yet
+    // when the re-read's callback runs, so anything read from a render-time copy of the turns is old.
+    await act(async () => {
+      talkHold!.release!();
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+      rereadHold!.release!();
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+    });
+    await waitFor(() => expect(saves()).toBe(1));
+    const put = vi.mocked(fetch).mock.calls.find(([u, i]) => String(u) === '/api/bff/life/conversations/conv-1' && i?.method === 'PUT')!;
+    const sent = JSON.parse(String(put[1]!.body)).messages as { content: string }[];
+    expect(sent.map((t) => t.content).slice(-2)).toEqual(['sent while on', 'A reply from Life.']);
+  });
+
   it('the old journey is hidden while it is read again', async () => {
     const { rerender } = render(session(0));
     expect(await screen.findByText(s.memStrip)).toBeTruthy();
