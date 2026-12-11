@@ -38,8 +38,8 @@ function saveFile(name: string, data: unknown) {
 
 /**
  * `only` (the redesign's side menu, docs/ME_DRAWER_DESIGN.md §4): one half, without the two tabs, and only
- * that half is read — the summaries in their own sheet, the conversations in the menu itself. With `only`,
- * every row and button is at least 44 px tall (§8). Without it, the old design's view is unchanged.
+ * that half is read — the summaries in their own sheet, the conversations in the menu itself. Without it, the
+ * old design's view is unchanged. (Every button's 44×44 comes from the app's one rule in src/app/layout.tsx.)
  */
 export function JourneyView({ onContinue, onMakeGoal, embedded = false, only }: {
   onContinue?: (r: Resume) => void; onMakeGoal?: (step: string) => void; embedded?: boolean; only?: Tab;
@@ -73,7 +73,6 @@ export function JourneyView({ onContinue, onMakeGoal, embedded = false, only }: 
   // Unreadable is not the same as empty: with nothing readable, show nothing at all.
   if (only === 'summaries' ? !journey : only === 'conversations' ? !showConvTab : !journey && !showConvTab) return null;
   const tabs = showConvTab && !only;
-  const btn = only ? { ...smallBtn, minHeight: 44, padding: '0 12px' } : smallBtn;
 
   const removeEntry = async (id: string) => {
     if (armed !== id) { setArmed(id); return; }
@@ -105,7 +104,7 @@ export function JourneyView({ onContinue, onMakeGoal, embedded = false, only }: 
   const row = (id: string, when: string, title: string, meta?: string) => (
     <button type="button" onClick={() => setOpen(open === id ? null : id)} aria-expanded={open === id}
       style={{ display: 'flex', width: '100%', alignItems: 'center', gap: 10, background: 'transparent', border: 'none',
-        padding: '10px 0', minHeight: only ? 48 : undefined, cursor: 'pointer', color: C.text, textAlign: 'start' }}>
+        padding: '10px 0', cursor: 'pointer', color: C.text, textAlign: 'start' }}>
       <span style={{ fontSize: 11, color: C.faint, flexShrink: 0 }}>{when}</span>
       <span translate="no" style={{ fontSize: 13.5, flex: 1, minWidth: 0, ...oneLine }}><bdi>{title}</bdi></span>
       {meta && <span style={{ fontSize: 11, color: C.faint, flexShrink: 0 }}>{meta}</span>}
@@ -165,13 +164,13 @@ export function JourneyView({ onContinue, onMakeGoal, embedded = false, only }: 
                         {e.step && onMakeGoal && (
                           // One tap from a step to a goal (owner, 2026-10-18). Nothing is saved
                           // here: the Goals tab opens with the step in its Add field, editable.
-                          <button type="button" style={{ ...btn, marginTop: 8 }} onClick={() => onMakeGoal(e.step!)}>{s.jMakeGoal}</button>
+                          <button type="button" style={{ ...smallBtn, marginTop: 8 }} onClick={() => onMakeGoal(e.step!)}>{s.jMakeGoal}</button>
                         )}
                         <JourneyMemory entry={e} keeping={!!journey?.keeping} s={s}
                           onUpdate={(n) => setJourney((j) => j && { ...j, entries: j.entries.map((x) => (x.id === n.id ? { ...x, ...n } : x)) })} />
                         <JourneyMeasure entry={e} keeping={!!journey?.keeping} s={s} date={date}
                           onUpdate={(n) => setJourney((j) => j && { ...j, entries: j.entries.map((x) => (x.id === n.id ? { ...x, ...n } : x)) })} />
-                        <button type="button" style={{ ...btn, marginTop: 8 }} onClick={() => void removeEntry(e.id)}>
+                        <button type="button" style={{ ...smallBtn, marginTop: 8 }} onClick={() => void removeEntry(e.id)}>
                           {armed === e.id ? s.jConfirm : s.jDelete}
                         </button>
                       </div>
@@ -179,7 +178,7 @@ export function JourneyView({ onContinue, onMakeGoal, embedded = false, only }: 
                   </li>
                 ))}
               </ul>
-              <button type="button" style={{ ...btn, marginTop: 8 }} onClick={() => saveFile('tec-life-journey.json', entries)}>{s.jDownload}</button>
+              <button type="button" style={{ ...smallBtn, marginTop: 8 }} onClick={() => saveFile('tec-life-journey.json', entries)}>{s.jDownload}</button>
             </>
           )}
         </div>
@@ -198,11 +197,11 @@ export function JourneyView({ onContinue, onMakeGoal, embedded = false, only }: 
                     {open === c.id && (
                       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', paddingBottom: 10 }}>
                         {c.readable && onContinue && (
-                          <button type="button" style={btn} disabled={opening === c.id} onClick={() => void continueConv(c.id)}>
+                          <button type="button" style={smallBtn} disabled={opening === c.id} onClick={() => void continueConv(c.id)}>
                             {opening === c.id ? s.cLoading : s.cContinue}
                           </button>
                         )}
-                        <button type="button" style={btn} onClick={() => void removeConv(c.id)}>
+                        <button type="button" style={smallBtn} onClick={() => void removeConv(c.id)}>
                           {armed === c.id ? s.jConfirm : s.jDelete}
                         </button>
                         {openFailed === c.id && <span role="alert" style={{ fontSize: 12, color: C.text, alignSelf: 'center' }}>{s.cOpenFailed}</span>}
@@ -212,7 +211,7 @@ export function JourneyView({ onContinue, onMakeGoal, embedded = false, only }: 
                   </li>
                 ))}
               </ul>
-              <button type="button" style={{ ...btn, marginTop: 8 }} onClick={() => void downloadConvs()}>{s.cDownload}</button>
+              <button type="button" style={{ ...smallBtn, marginTop: 8 }} onClick={() => void downloadConvs()}>{s.cDownload}</button>
             </>
           )}
         </div>

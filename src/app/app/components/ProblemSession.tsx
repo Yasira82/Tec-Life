@@ -67,8 +67,15 @@ export interface Resume { id: string; messages: Turn[] }
 /**
  * `menuInHeader`: the redesign puts ☰ in its own header (docs/ME_DRAWER_DESIGN.md §1), so the session does not
  * draw a second one. `onMenu` still opens the menu from the memory strip's «edit» link.
+ *
+ * `privacyVersion`: raised by the redesign's shell when its privacy sheet closes. The privacy sheet can now be
+ * opened in the middle of a conversation, so the session reads its journey and its full-conversation setting
+ * again — the words on the screen are kept. On that re-read, «keep the full conversation» follows the setting
+ * both ways and a read that fails counts as OFF (P6): nothing is saved on a guess. The newest read wins.
  */
-export function ProblemSession({ onClose, resume, onMenu, menuInHeader = false }: { onClose: () => void; resume?: Resume; onMenu?: () => void; menuInHeader?: boolean }) {
+export function ProblemSession({ onClose, resume, onMenu, menuInHeader = false, privacyVersion = 0 }: {
+  onClose: () => void; resume?: Resume; onMenu?: () => void; menuInHeader?: boolean; privacyVersion?: number;
+}) {
   const { locale } = useTranslation();
   const s = sessionCopy(locale);
 
@@ -97,19 +104,30 @@ export function ProblemSession({ onClose, resume, onMenu, menuInHeader = false }
   const [correcting, setCorrecting] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
 
-  useEffect(() => { void readJourney().then(setJourney); }, []);
+  // The version the session opened with: its first reads behave as they always did; a later one is a re-read.
+  const openedAt = useRef(privacyVersion);
+  const journeyReads = useRef(0);
+  useEffect(() => {
+    const n = ++journeyReads.current;
+    void readJourney().then((j) => { if (n === journeyReads.current) setJourney(j); });
+  }, [privacyVersion]);
   // Full conversations: kept only while the person has turned it on.
   const convId = useRef<string>(resume?.id ?? newConversationId());
   const [keepingFull, setKeepingFull] = useState(!!resume);
   const [fullAvailable, setFullAvailable] = useState(false);
   const [fullSaveFailed, setFullSaveFailed] = useState(false);
+  const convReads = useRef(0);
   useEffect(() => {
+    const n = ++convReads.current;
+    const reread = privacyVersion !== openedAt.current;
     void listConversations().then((c) => {
-      if (!c) return;
+      if (n !== convReads.current) return;
+      if (!c) { if (reread) setKeepingFull(false); return; }
       setFullAvailable(c.configured);
       if (c.keeping && c.configured) setKeepingFull(true);
+      else if (reread) setKeepingFull(false);
     });
-  }, []);
+  }, [privacyVersion]);
   const turnFullOn = async () => { if (await turnConversationsOn()) setKeepingFull(true); };
   const keepFull = async (all: Turn[]) => {
     if (!keepingFull) return;

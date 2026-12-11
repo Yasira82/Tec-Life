@@ -813,6 +813,43 @@ test.describe('the side menu and the short Me', () => {
   }, scope);
   const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 
+  // The size comes from ONE rule for the whole app (src/app/layout.tsx: every button, select and switch at least
+  // 44×44; every field 16 px), not from each component. This test is what shows it reaches the controls that
+  // appear only once a summary is opened — the memory editor and both measure forms (review of #171).
+  test('the journey sheet with a summary opened: memory editing and both measure forms — every control 44×44, every field 16 px, nothing sideways (review of #171)', async ({ context, page }) => {
+    await signIn(context, page, LISTED, await sign(LISTED));
+    const at = new Date(Date.now() - 3 * 86_400_000).toISOString();
+    await page.route('**/api/bff/life/journey', (r) => r.fulfill(ok({ keeping: true, entries: [
+      { id: 'e1', problem: 'Phone at night', understanding: 'u', step: 'Phone in the kitchen', step_outcome: null, created_at: at, helped: 'A walk' },
+      { id: 'e2', problem: 'Late lunch', understanding: 'u', step: null, step_outcome: null, created_at: at,
+        measure_kind: 'RATING_1_5', measure_label: 'Energy', measure_period: 'DAY', baseline_value: 2, baseline_at: at },
+    ] })));
+    await page.goto('/app');
+    const sheet = await fromMenu(page, 'journey');
+    const check = async (what: string) => {
+      expect(await tooSmall(page, '[data-testid="journey-sheet"]'), what).toEqual([]);
+      expect(await sideways(page), what).toBe(true);
+    };
+
+    await sheet.getByText('Phone at night').click();
+    await expect(sheet.getByRole('button', { name: 'Edit what Life remembers' })).toBeVisible();
+    await check('summary opened');
+    await sheet.getByRole('button', { name: 'Edit what Life remembers' }).click();
+    await expect(sheet.locator('textarea').first()).toBeVisible();
+    await check('memory editing (fields, feelings, save, cancel)');
+    await sheet.getByRole('button', { name: 'Cancel' }).click();
+    await sheet.getByRole('button', { name: '+ Record a measure (optional)' }).click();
+    await sheet.getByRole('button', { name: 'A rating from 1 to 5' }).click();
+    await check('measure, before (label, kind, period, 1–5, save, skip)');
+
+    await sheet.getByText('Phone at night').click();                    // close it; open the measured one
+    await sheet.getByText('Late lunch').click();
+    await check('a measured summary');
+    await sheet.getByRole('button', { name: 'Record it again now' }).click();
+    await expect(sheet.getByRole('group').first()).toBeVisible();
+    await check('measure, later (1–5, save, unknown, not measured, skip)');
+  });
+
   for (const lang of [
     { code: 'ar', tabs: ['اليوم', 'أهدافي', 'عدسة', 'أنا'], side: 'right' as const, privacy: 'الخصوصية وما يقرأه المدرب', all: 'كل الإعدادات' },
     { code: 'en', tabs: ['Today', 'My goals', 'Lens', 'Me'], side: 'left' as const, privacy: 'Privacy and what the coach reads', all: 'All settings' },

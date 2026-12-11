@@ -86,6 +86,8 @@ export function Shell() {
   // Before the menu, privacy could only change on Me, so going back to another tab always read it afresh.
   // Now the privacy sheet opens over any tab: when it closes, the tab under it is mounted again so it reads
   // what was kept, shared and turned on as it is now. Me is not remounted: it refreshes through meVersion.
+  // A conversation in progress is not remounted either (its words would be lost): it reads its journey and
+  // its full-conversation setting again through `privacyVersion`.
   const [afterPrivacy, setAfterPrivacy] = useState(0);
   const [prefill, setPrefill] = useState<GoalPrefill | null>(null);
   const [prefillN, setPrefillN] = useState(0);
@@ -121,7 +123,7 @@ export function Shell() {
       <GoalPrefillReader onPrefill={(p) => { setPrefill(p); setTab('goals'); }} />
       {inSession && (
         <div hidden={tab !== 'today'}>
-          <ProblemSession key={sessionKey} resume={resume} menuInHeader onMenu={openMenu}
+          <ProblemSession key={sessionKey} resume={resume} menuInHeader onMenu={openMenu} privacyVersion={afterPrivacy}
             onClose={() => { setInSession(false); setResume(undefined); }} />
         </div>
       )}
