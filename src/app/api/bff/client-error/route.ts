@@ -32,7 +32,11 @@ async function readBounded(req: NextRequest): Promise<string | null> {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > MAX_BYTES) { await reader.cancel().catch(() => undefined); return null; }
+      if (size > MAX_BYTES) {
+        // Started, never awaited (review of #162): the 413 must not wait on a cancel that may never settle.
+        reader.cancel().catch(() => undefined);
+        return null;
+      }
       chunks.push(value);
     }
   } catch { return ''; }

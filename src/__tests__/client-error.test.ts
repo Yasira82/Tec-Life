@@ -224,6 +224,38 @@ describe('POST /api/bff/client-error — validates, logs one line of the shape, 
     expect(errors).toHaveLength(0);
   });
 
+  it('past 4 KB the 413 does not wait for the cancel — a cancel that never settles still gets an answer', async () => {
+    const { POST } = await import('@/app/api/bff/client-error/route');
+    let cancelCalled = false;
+    const reader = {
+      read: vi.fn(async () => ({ done: false, value: new Uint8Array(5000) })),
+      cancel: vi.fn(() => { cancelCalled = true; return new Promise<void>(() => { /* never settles */ }); }),
+    };
+    const req = { headers: new Headers(), body: { getReader: () => reader } } as unknown as NextRequest;
+    const answer = await Promise.race([POST(req).then((r) => r.status), new Promise((r) => setTimeout(() => r('hung'), 1000))]);
+    expect(answer).toBe(413);
+    expect(cancelCalled).toBe(true);
+    expect(reader.read).toHaveBeenCalledTimes(1);
+  });
+
+  it('a cancel that rejects is not an error the route throws', async () => {
+    const { POST } = await import('@/app/api/bff/client-error/route');
+    const reader = {
+      read: vi.fn(async () => ({ done: false, value: new Uint8Array(5000) })),
+      cancel: vi.fn(() => Promise.reject(new Error('cancel failed'))),
+    };
+    const req = { headers: new Headers(), body: { getReader: () => reader } } as unknown as NextRequest;
+    expect((await POST(req)).status).toBe(413);
+    await new Promise((r) => setTimeout(r, 0)); // an unhandled rejection would surface here
+  });
+
+  it('a stream that errors mid-body: 400, nothing logged', async () => {
+    const { POST } = await import('@/app/api/bff/client-error/route');
+    const broken = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(new TextEncoder().encode('{"na')); c.error(new Error('reset')); } });
+    expect((await POST({ headers: new Headers(), body: broken } as unknown as NextRequest)).status).toBe(400);
+    expect(errors).toHaveLength(0);
+  });
+
   it('the limit is in bytes, not characters: 3,000 Arabic letters (6,000 bytes) are over it', async () => {
     const { POST } = await import('@/app/api/bff/client-error/route');
     const wide = JSON.stringify({ ...ok, pad: 'م'.repeat(3000) });
