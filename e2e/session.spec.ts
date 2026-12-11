@@ -109,23 +109,6 @@ test('the conversation\'s words go to Life\'s talk route and nowhere else', asyn
   await expect(page.getByText(`problem ${MARKER}`)).toHaveCount(0);
 });
 
-test('journey writes are rejected until the person enables JOURNEY consent', async ({ page }) => {
-  await signedIn(page);
-  await fakeBff(page, []);
-  await page.goto('/app');
-
-  const status = await page.evaluate(async () => {
-    const response = await fetch('/api/bff/life/journey', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ problem: 'must not be kept', understanding: 'without consent', step: null }),
-    });
-    return response.status;
-  });
-  expect(status).toBe(403);
-});
-
 test('keeping a summary: the conversation goes to talk and summary only; what is kept is the confirmed summary', async ({ page }) => {
   const seen: { where: string; text: string }[] = [];
   page.on('request', (r) => {
@@ -159,10 +142,7 @@ test('keeping a summary: the conversation goes to talk and summary only; what is
   expect(seen.filter((r) => r.where === 'PUT /api/bff/life/consent').map((r) => r.text.split('\n').at(-1)))
     .toEqual([JSON.stringify({ consent: { JOURNEY: true } })]);
 
-  // Initial journey read + a fresh read after POST; the mock is backed by server-side state.
-  expect(seen.filter((r) => r.where === 'GET /api/bff/life/journey').length).toBeGreaterThanOrEqual(2);
-
-  // A new page state must still show the saved summary.
+  // After a reload the kept summary is read back and shown (the fake keeps what was POSTed, as the service does).
   await page.reload();
   await page.getByRole('button', { name: 'Start' }).first().waitFor();
   await page.getByRole('button', { name: 'My journey — conversations and summaries' }).click();

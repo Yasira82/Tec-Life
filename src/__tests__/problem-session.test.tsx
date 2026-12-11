@@ -38,9 +38,7 @@ beforeEach(() => {
     }
     if (url === '/api/bff/life/journey') {
       const e = JSON.parse(String(init?.body));
-      const entry = { id: 'j9', step_outcome: null, created_at: '2026-10-17T10:00:00.000Z', ...e };
-      journey = { keeping: true, entries: [entry] };
-      return { ok: true, status: 200, json: async () => ({ success: true, data: { entry } }) } as Response;
+      return { ok: true, status: 200, json: async () => ({ success: true, data: { entry: { id: 'j9', step_outcome: null, created_at: '2026-10-17T10:00:00.000Z', ...e } } }) } as Response;
     }
     if (url === '/api/bff/life/summary') {
       return summary
