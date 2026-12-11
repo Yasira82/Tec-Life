@@ -23,6 +23,18 @@ describe('keepEntry persistence confirmation', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('success: false is not kept, even with an entry id (re-review of #161)', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ success: false, data: { entry: created } }), { status: 201 })));
+
+    await expect(keepEntry(draft, new Date('2026-12-09T12:00:00.000Z'))).resolves.toBeNull();
+  });
+
+  it('no success field is not kept, even with an entry id', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: { entry: created } }), { status: 201 })));
+
+    await expect(keepEntry(draft, new Date('2026-12-09T12:00:00.000Z'))).resolves.toBeNull();
+  });
+
   it('a body that is not JSON is not a confirmation', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>', { status: 201 })));
 
@@ -37,7 +49,7 @@ describe('keepEntry persistence confirmation', () => {
 
   it('does not confirm a successful POST without a persisted entry id', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ data: { entry: { problem: draft.problem } } }), { status: 201 }),
+      new Response(JSON.stringify({ success: true, data: { entry: { problem: draft.problem } } }), { status: 201 }),
     ));
 
     await expect(keepEntry(draft, new Date('2026-12-09T12:00:00.000Z'))).resolves.toBeNull();

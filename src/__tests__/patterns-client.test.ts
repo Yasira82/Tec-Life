@@ -75,16 +75,16 @@ describe('§4.1 — kept_day: the phone\'s day at the tap', () => {
   const entry = { id: 'e1', problem: 'p', understanding: 'u', step: null, step_outcome: null, created_at: '2026-11-30T21:59:00.000Z' };
 
   it('the day is read when keeping is asked for — across midnight it is the day of the tap', async () => {
-    let calls = stub(reply(200, { data: { entry } }));
+    let calls = stub(reply(200, { success: true, data: { entry } }));
     await keepEntry(draft, new Date(2026, 10, 30, 23, 59));
     expect(JSON.parse(String(calls[0]!.init!.body)).kept_day).toBe('2026-11-30');
-    calls = stub(reply(200, { data: { entry } }));
+    calls = stub(reply(200, { success: true, data: { entry } }));
     await keepEntry(draft, new Date(2026, 11, 1, 0, 1));
     expect(JSON.parse(String(calls[0]!.init!.body)).kept_day).toBe('2026-12-01');
   });
 
   it('a day the service refuses (a phone more than a day off) → kept again WITHOUT the day: the summary is never lost', async () => {
-    const calls = stub(reply(400, { statusCode: 400, message: 'kept_day: Only today can be answered' }), reply(200, { data: { entry } }));
+    const calls = stub(reply(400, { statusCode: 400, message: 'kept_day: Only today can be answered' }), reply(200, { success: true, data: { entry } }));
     expect(await keepEntry(draft, new Date(2026, 10, 30, 12))).toEqual(entry);
     expect(calls).toHaveLength(2);
     expect(JSON.parse(String(calls[1]!.init!.body))).toEqual(draft);

@@ -108,9 +108,11 @@ export async function keepEntry(draft: JourneyDraft, now: Date = new Date()): Pr
       if (typeof why?.message === 'string' && why.message.startsWith('kept_day')) res = await post(draft);
     }
     if (!res.ok) return null;
-    const body = await res.json().catch(() => null) as { data?: { entry?: JourneyEntry } } | null;
-    const entry = body?.data?.entry;
-    // The service answers only after the row is committed, with the row: its id is the confirmation.
+    const body = await res.json().catch(() => null) as { success?: unknown; data?: { entry?: JourneyEntry } } | null;
+    // The same contract as a proposal (lib-client/life/proposals.ts): success === true AND the row with its id. The
+    // service answers only after the row is committed, so that is the confirmation.
+    if (body?.success !== true) return null;
+    const entry = body.data?.entry;
     return entry && typeof entry.id === 'string' && entry.id.length > 0 ? entry : null;
   } catch {
     return null;
