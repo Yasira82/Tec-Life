@@ -51,6 +51,37 @@ describe('the goal rules', () => {
   });
 });
 
+describe('steps_none_ticked waits a calendar day (docs/C1_NEW_GOAL_GRACE.md)', () => {
+  const steps = '- [ ] First fast next Monday';
+  it('a goal made today (last change today) has no state; the same goal changed yesterday does', () => {
+    expect(goalFriction(goal('n', steps, { created_at: iso(TODAY), updated_at: iso(TODAY) }), NOW, EV)).toBeNull();
+    expect(goalFriction(goal('n', steps, { created_at: iso(ago(1)), updated_at: iso(ago(1)) }), NOW, EV)?.method).toBe('steps_none_ticked');
+  });
+  it('an old goal whose steps were rewritten today waits too — the rule reads the last change', () => {
+    expect(goalFriction(goal('o', steps, { created_at: iso(ago(30)), updated_at: iso(TODAY) }), NOW, EV)).toBeNull();
+  });
+  it('a change dated after today (clock skew) is not shown either', () => {
+    expect(goalFriction(goal('s', steps, { updated_at: iso(shiftDay(TODAY, 1)) }), NOW, EV)).toBeNull();
+  });
+  it('the day boundary is the phone\'s calendar, not 24 hours: changed at 23:50 yesterday → shown at 00:10 today', () => {
+    const now = new Date('2026-11-29T00:10:00');
+    const g = goal('b', steps, { updated_at: new Date('2026-11-28T23:50:00').toISOString() });
+    expect(goalFriction(g, now, EV)?.method).toBe('steps_none_ticked');
+  });
+  it('no_steps is unchanged: a goal made today with no step line still says so', () => {
+    expect(goalFriction(goal('z', null, { created_at: iso(TODAY), updated_at: iso(TODAY) }), NOW, EV)?.method).toBe('no_steps');
+  });
+  it('one ticked step is still no state, whatever the day', () => {
+    expect(goalFriction(goal('t', '- [x] one', { updated_at: iso(TODAY) }), NOW, EV)).toBeNull();
+  });
+  it('Today: a new goal does not take the point; an older goal with unticked steps still can', () => {
+    const fresh = goal('f', steps, { created_at: iso(TODAY), updated_at: iso(TODAY) });
+    const old = goal('o', steps, { created_at: iso(ago(40)), updated_at: iso(ago(3)) });
+    expect(todayFriction([fresh], J([]), NOW, all([fresh]))).toBeNull();
+    expect(todayFriction([fresh, old], J([]), NOW, all([fresh, old]))?.value.goalId).toBe('o');
+  });
+});
+
 describe('«not yet» three days in a row', () => {
   it('three consecutive «not yet», the latest today → a point with the three days as its records', () => {
     const f = stepFriction(J([stepEntry([[2, 'NOT_YET'], [1, 'NOT_YET'], [0, 'NOT_YET']])]), NOW)!;
