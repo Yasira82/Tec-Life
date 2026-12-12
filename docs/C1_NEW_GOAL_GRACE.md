@@ -1,4 +1,7 @@
-# C1 · «Steps not followed up» waits one calendar day — design (rev. 1, 12 Dec 2026) — [Draft]
+# C1 · «Steps not followed up» waits one calendar day — design (rev. 2, 12 Dec 2026) — [Draft]
+
+**Revision 2:** §3 now states that the wait belongs to `steps_none_ticked` alone and that `progress_stopped` comes
+before it. A test pins that order. Both come from the review discussion before the formal review.
 
 **Status: [Draft].** The owner chose the direction on 12 Dec 2026 («ابدأ»). The change is in this PR. It needs
 the reviewer's review and the owner's approval before it is merged. Merging and deploying each need their own
@@ -42,6 +45,11 @@ calendar day the rule reads the goal as before.
 - `no_steps` still holds on the day of the change. «No steps» invites the person to write one, which is useful
   from the first minute, and a goal without steps has nothing to follow.
 - `not_yet_3_in_a_row`, `measure_without_followup` and `progress_stopped` are unchanged.
+- **The wait belongs to `steps_none_ticked` alone. It is not a wait for every friction state.** Within one goal,
+  `goalFriction` reads `progress_stopped` first, before the wait. `progress_stopped` counts from the last logged
+  step, not from the goal's last change. A goal changed today whose last step was 20 days ago therefore still
+  shows «progress stopped» today, because changing a goal is not progress. A test pins this order:
+  `friction-progress.test.ts`, «the one-day wait of steps_none_ticked does not delay progress_stopped».
 - The precedence and Today's single point are unchanged. A new goal cannot take Today's point through this rule;
   an older goal still can.
 
@@ -62,6 +70,7 @@ No new data is read or stored, and nothing is sent anywhere. Nothing changes in 
 - `no_steps` on a goal made today still holds.
 - One ticked step gives no state, on any day.
 - Today: a new goal alone gives no point; with an older goal, the older one takes the point.
+- `friction-progress.test.ts`: a goal changed today, with its last step 20 days ago, gives `progress_stopped`.
 
 **Negative control.** With the new line removed, 4 of these tests fail. They are the tests that depend on the
 wait; the other three hold either way.
