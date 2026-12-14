@@ -11,7 +11,7 @@
 //
 // The data reads are the same BFF routes the current design uses: no new endpoint, no
 // change to what any route sends or returns.
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { usePiAuth } from '@yasser172/tec-auth';
 import { Icon, type IconName } from '@yasser172/tec-ui';
 import { C, bgA, goldA } from '@/lib-client/palette';
@@ -36,7 +36,7 @@ import { HeaderMenuButton, SideMenu, type MenuSheet } from './menu/SideMenu';
 import { SettingsSheet } from './me/SettingsSheet';
 import { PrivacySheet } from './me/PrivacySheet';
 import { type GoalPrefill, stepAsGoal } from '@/lib/life/prefill';
-import { countSession } from '@/lib-client/life/sessionCounter';
+import { countSession, countRedesignSeenToday } from '@/lib-client/life/sessionCounter';
 import { useDesignMarker } from '@/lib-client/observability/clientErrors';
 
 export type NewTab = 'today' | 'goals' | 'mirror' | 'me';
@@ -50,6 +50,7 @@ export function NewApp() {
     <main data-design="new" style={{ minHeight: '100vh', background: C.bg, color: C.text, fontFamily: 'var(--tec-font-ui)', paddingBottom: `calc(112px + ${SAFE_BOTTOM})` }}>
       <div style={{ maxWidth: 560, margin: '0 auto', padding: 'calc(18px + env(safe-area-inset-top)) 18px 0', display: 'flex', flexDirection: 'column', gap: 18 }}>
         <SignInGate>
+          <RedesignSeenToday />
           <Shell />
         </SignInGate>
       </div>
@@ -166,6 +167,16 @@ export function Shell() {
       <NewNav active={tab} onSelect={goTo} />
     </>
   );
+}
+
+/**
+ * F3: this browser got the redesign today — one count a UTC day at most (sessionCounter.ts). Rendered INSIDE
+ * SignInGate, so only a person the app opened for is counted: a visitor at the door sends nothing (D-T1-1,
+ * docs/T1_DOOR_DESIGN.md §4 — once the door is the redesign's, the door must not count).
+ */
+export function RedesignSeenToday() {
+  useEffect(() => { countRedesignSeenToday(); }, []);
+  return null;
 }
 
 /** Four tabs, each at least 44×44 (WCAG 2.5.8 and the platforms' own minimum). */

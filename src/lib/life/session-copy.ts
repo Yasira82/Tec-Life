@@ -59,7 +59,7 @@ export interface SessionCopy {
   pGoalQ: string; pSkillQ: string; pAddGoal: string; pAddSkill: string; pNo: string; pAddedGoal: string; pAddedSkill: string; pFailed: string; pNote: string;
   readingTitle: string; readingHint: string; readingFewer: string; readingResult: Record<string, string>;
   readingStarted: string; readingReached: string; readingClearer: string; readingNo: string; readingWeek: string;
-  readingLoop: string; readingKept: string; readingResumed: string; readingBefore: string; readingAfter: string; readingUnknown: string; readingGoal: string;
+  readingLoop: string; readingKept: string; readingResumed: string; readingBefore: string; readingAfter: string; readingUnknown: string; readingGoal: string; readingRedesign: string;
   realUseTitle: string; realUseMet: string; realUseNotYet: string; realUseBar: string;
 }
 
@@ -227,7 +227,7 @@ const en: SessionCopy = {
   readingStarted: 'Started', readingReached: 'Reached the end', readingClearer: 'Clearer (yes + somewhat)', readingNo: '“No”',
   readingWeek: 'Week of',
   readingLoop: 'The change loop', readingKept: 'Summaries kept', readingResumed: 'Conversations continued',
-  readingBefore: 'Measures before', readingAfter: 'Values after', readingUnknown: '“I don’t know” / didn’t count', readingGoal: 'Steps made goals',
+  readingBefore: 'Measures before', readingAfter: 'Values after', readingUnknown: '“I don’t know” / didn’t count', readingGoal: 'Steps made goals', readingRedesign: 'New design opened (browser-days, not people)',
   realUseTitle: 'Real use',
   realUseMet: 'Met — real use exists; patterns can be considered',
   realUseNotYet: 'Not yet',
@@ -398,7 +398,7 @@ const ar: SessionCopy = {
   readingStarted: 'بدأوا', readingReached: 'وصلوا إلى النهاية', readingClearer: 'أوضح (نعم + إلى حدٍّ ما)', readingNo: '«لا»',
   readingWeek: 'أسبوع',
   readingLoop: 'دائرة التغيير', readingKept: 'خلاصات محفوظة', readingResumed: 'محادثات أُكملت',
-  readingBefore: 'قياسات «قبل»', readingAfter: 'قيم «بعد»', readingUnknown: '«لا أعرف» / لم أعدّ', readingGoal: 'خطوات صارت أهدافًا',
+  readingBefore: 'قياسات «قبل»', readingAfter: 'قيم «بعد»', readingUnknown: '«لا أعرف» / لم أعدّ', readingGoal: 'خطوات صارت أهدافًا', readingRedesign: 'فُتح التصميم الجديد (متصفح-يوم، لا أشخاص)',
   realUseTitle: 'الاستخدام الحقيقي',
   realUseMet: 'تحقّق — يوجد استخدام حقيقي، ويمكن التفكير في الأنماط',
   realUseNotYet: 'لم يتحقق بعد',
@@ -409,7 +409,7 @@ const ar: SessionCopy = {
 export const ADMIN_KEYS = [
   'readingTitle', 'readingHint', 'readingFewer', 'readingResult', 'readingStarted', 'readingReached',
   'readingClearer', 'readingNo', 'readingWeek', 'readingLoop', 'readingKept', 'readingResumed',
-  'readingBefore', 'readingAfter', 'readingUnknown', 'readingGoal',
+  'readingBefore', 'readingAfter', 'readingUnknown', 'readingGoal', 'readingRedesign',
   'realUseTitle', 'realUseMet', 'realUseNotYet', 'realUseBar',
 ] as const;
 type AdminKey = (typeof ADMIN_KEYS)[number];
