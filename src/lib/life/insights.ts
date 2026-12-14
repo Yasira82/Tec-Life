@@ -2,13 +2,14 @@
 // token + inter-service key. The aggregate is the caller's OWN goal data (own-scope,
 // P6 — the backend resolves identity from the token). NEW-A: the gateway URL is
 // server-only (API_GATEWAY_URL) — never shipped to the client.
+import { APP_SOURCE } from '@/lib/app-source';
+
 const GW = process.env.API_GATEWAY_URL ?? '';
 
 const gwHeaders = (token: string) => ({
   'Content-Type': 'application/json',
   'x-request-id': crypto.randomUUID(),
   Authorization:  `Bearer ${token}`,
-  ...(process.env.INTERNAL_SECRET && { 'x-internal-key': process.env.INTERNAL_SECRET }),
 });
 
 export interface GoalInsights {
@@ -25,7 +26,7 @@ export interface GoalInsights {
 export async function resolveProStatus(token: string | null): Promise<boolean> {
   if (!GW || !token) return false;
   try {
-    const res = await fetch(`${GW}/api/commerce/subscriptions/status`, { headers: gwHeaders(token), cache: 'no-store' });
+    const res = await fetch(`${GW}/api/commerce/subscriptions/status?app=${encodeURIComponent(APP_SOURCE)}`, { headers: gwHeaders(token), cache: 'no-store' });
     if (!res.ok) return false;
     const d = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     const root = (d.data ?? d) as Record<string, unknown>;

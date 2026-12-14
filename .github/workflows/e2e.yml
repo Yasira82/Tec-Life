@@ -6,10 +6,31 @@ on:
   pull_request:
     branches: [main]
 
+# One run per ref. Pushing again to a PR branch cancels the superseded run
+# instead of racing it: the last commit is the only one anyone reads, and
+# without this every intermediate push paid for a full pipeline — CI's five
+# jobs, a CodeQL analysis, a Playwright install-build-and-run — that was
+# obsolete before it finished.
+#
+# `main` is EXCLUDED from cancellation on purpose: a run there is the
+# post-merge record (and the status a deploy gate reads). Cancelling those
+# would trade money for the one signal worth keeping.
+#
+# This expression is copied verbatim from `tec-knowledge-base`
+# knowledge-ci.yml — the fleet had TWO forms of this rule and the other one
+# (tec-app, `cancel-in-progress: true`) cancels main runs as well. One rule,
+# one spelling (P2).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+
 jobs:
   e2e:
     name: Playwright E2E
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest began rolling to 26.04 (Oct 2026), where Playwright 1.59 cannot
+    # install chromium ("does not support chromium on ubuntu26.04-x64").
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
 
     steps:
@@ -39,6 +60,11 @@ jobs:
           E2E_MODE:                    'true'
           PLAYWRIGHT_BASE_URL:         'http://localhost:3000'
           NEXT_PUBLIC_API_GATEWAY_URL: 'http://localhost:8080'
+          # The redesign switch for e2e/redesign.spec.ts: on for ONE test name, verified with a
+          # test-only secret (no real token is ever signed with it). Production sets neither here.
+          JWT_SECRET:                  'e2e-only-redesign-switch-secret-not-a-real-key'
+          LIFE_REDESIGN_ENABLED:       'true'
+          LIFE_REDESIGN_USERS:         'e2e_redesign'
 
       - name: Upload Report
         uses: actions/upload-artifact@v7

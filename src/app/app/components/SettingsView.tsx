@@ -3,6 +3,8 @@
 // A proper app Settings page for Life (modeled on tec-assets' settings): sectioned,
 // with a Profile card, an EN/AR language toggle that drives i18n, preferences, an
 // About block, invite, and logout. Fully translated (RTL-aware via the provider).
+import { SessionReading } from './SessionReading';
+import { OutcomesReading } from './OutcomesReading';
 import { usePiAuth } from '@yasser172/tec-auth';
 import { Icon, type IconName } from '@yasser172/tec-ui';
 import { useEffect, useState } from 'react';
@@ -17,6 +19,7 @@ import { LOCALES } from '@/lib/i18n/locales';
 import { InviteCard } from '@/components/referral/InviteCard';
 import { FeedbackCard } from '@/components/feedback/FeedbackCard';
 import { SocialLinks } from '@/components/social/SocialLinks';
+import { uiCopy } from '@/lib/life/ui-copy';
 
 const FOCUS_OPTIONS = ['Saving', 'Earning', 'Learning', 'Building', 'Trading'];
 
@@ -82,23 +85,29 @@ function Pills<T extends string>({ value, options, onChange }: { value: T; optio
 function Toggle({ on, disabled, label, onChange }: {
   on: boolean; disabled?: boolean; label: string; onChange: (v: boolean) => void;
 }) {
+  // The pill is 44×26; the button around it is the 44px target a finger needs (e2e/touch-targets.spec.ts).
   return (
     <button
       role="switch" aria-checked={on} aria-label={label} disabled={disabled}
       onClick={() => onChange(!on)}
       style={{
-        width: 44, height: 26, borderRadius: 999, position: 'relative', flexShrink: 0,
+        width: 52, height: 44, flexShrink: 0, padding: 0, background: 'none', border: 'none',
+        display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
         cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.5 : 1,
+      }}>
+      <span aria-hidden style={{
+        width: 44, height: 26, borderRadius: 999, position: 'relative', display: 'block', boxSizing: 'border-box',
         background: on ? C.gold : inkA(0.1),
         border: `1px solid ${on ? 'transparent' : C.border}`,
         transition: 'background .18s',
       }}>
-      <span style={{
-        position: 'absolute', top: 3, insetInlineStart: on ? 21 : 3,
-        width: 18, height: 18, borderRadius: '50%',
-        background: on ? C.onGold : C.faint,
-        transition: 'inset-inline-start .18s, background .18s',
-      }} />
+        <span style={{
+          position: 'absolute', top: 3, insetInlineStart: on ? 21 : 3,
+          width: 18, height: 18, borderRadius: '50%',
+          background: on ? C.onGold : C.faint,
+          transition: 'inset-inline-start .18s, background .18s',
+        }} />
+      </span>
     </button>
   );
 }
@@ -109,11 +118,10 @@ function Toggle({ on, disabled, label, onChange }: {
 // This is where that promise becomes something a person can operate: one
 // grant per data category, and a way to remove everything.
 //
-// The note above the switches is deliberately literal. Nothing reads Life data
-// across the boundary today, and a screen implying an active protection would
-// be claiming more than the system does. Saying "nothing reads this yet, and
-// these decide what will be allowed when something does" is both true now and
-// still true afterwards.
+// The note above the switches is deliberately literal. It used to say nothing
+// reads Life data yet — true until TEC AI in the Hub began reading it through
+// the consent door (2026-10). It now names the one reader there is, and what
+// governs it: these switches, all off until turned on.
 function Privacy() {
   const { t } = useTranslation();
   const p = t.life.privacy;
@@ -125,7 +133,10 @@ function Privacy() {
   const LABEL: Record<string, string> = {
     GOALS: p.goals, SKILLS: p.skills, PREFERENCES: p.preferences,
     ACTIVITY: p.activity, TRAJECTORY: p.trajectory, INTENT: p.intentTitle,
+    BUDGET: p.budget, CHECKIN: p.checkin, JOURNEY: p.journey, CONVERSATIONS: p.conversations,
   };
+  // A switch that is not about sharing data says what it does instead.
+  const DESC: Record<string, string> = { CHECKIN: p.checkinDesc, JOURNEY: p.journeyDesc, CONVERSATIONS: p.conversationsDesc };
 
   // A signal kind reads as a verb, not a constant: "Logging progress", never
   // PROGRESS_LOGGED. An unknown kind falls through to its raw name rather than
@@ -166,6 +177,7 @@ function Privacy() {
       <div style={{ padding: '14px 16px' }}>
         <div style={{ fontSize: 14, fontWeight: 700, color: C.text }}>{p.shareTitle}</div>
         <p style={{ fontSize: 12, color: C.subtext, margin: '6px 0 0', lineHeight: 1.6 }}>{p.shareNote}</p>
+        <p role="note" style={{ fontSize: 12, color: C.text, margin: '6px 0 0', lineHeight: 1.6 }}>{p.shareProvider}</p>
       </div>
 
       {/* The live window, directly under the sentence about it and directly
@@ -190,7 +202,7 @@ function Privacy() {
       )}
 
       {(loading ? [] : consent).map((c) => (
-        <Row key={c.category} label={LABEL[c.category] ?? c.category}>
+        <Row key={c.category} label={LABEL[c.category] ?? c.category} desc={DESC[c.category]}>
           <Toggle
             on={c.granted}
             disabled={saving}
@@ -263,7 +275,19 @@ export function SettingsView({ isPro }: { isPro: boolean }) {
           }}>{(username ?? 'Y').charAt(0).toUpperCase()}</div>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 18, fontWeight: 800, color: C.text }}>
-              {username ? `@${username}` : signedIn ? s.member : s.notSignedIn}
+              {/* While `/api/auth/me` is still answering, say nothing — not
+                  "Not signed in". That verdict was painted on every first
+                  render and replaced a moment later, so the same app showed
+                  the name on one visit and "Not signed in" on the next. */}
+              {username ? `@${username}` : signedIn ? s.member : me.loading ? '…' : s.notSignedIn}
+              {/* Why — the word `/me` answered with, small and only when it said
+                  no. Signed-out on a device that is signed in is the one case
+                  this app cannot diagnose from anywhere else. */}
+              {!username && !signedIn && !me.loading && me.reason && (
+                <span style={{ fontSize: 11, fontWeight: 600, color: C.subtext, marginInlineStart: 8 }}>
+                  · {me.reason}
+                </span>
+              )}
             </div>
             <div style={{ fontSize: 13, color: C.subtext, marginTop: 2 }}>{isPro ? s.planPro : s.planFree}</div>
             {signedIn && (
@@ -324,13 +348,18 @@ export function SettingsView({ isPro }: { isPro: boolean }) {
           <select style={selectStyle} value={prefs.focus ?? ''} disabled={loading || saving}
             onChange={(e) => save({ focus: e.target.value })}>
             <option value="">—</option>
-            {FOCUS_OPTIONS.map((f) => <option key={f} value={f}>{f}</option>)}
+            {/* The stored value stays the English key; only the label is the reader's language. */}
+            {FOCUS_OPTIONS.map((f) => <option key={f} value={f}>{uiCopy(locale).focus[f as keyof ReturnType<typeof uiCopy>['focus']] ?? f}</option>)}
           </select>
         </Row>
       </Section>
 
       {/* Privacy — the promise on the home screen, made operable. */}
       <Privacy />
+
+      {/* Stage 1 reading — renders only for an admin (the service decides). */}
+      <SessionReading />
+      <OutcomesReading />
 
       {/* Feedback — the only channel a user has. Above About on purpose: the
           version number is reference material, this is something to act on. */}

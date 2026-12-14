@@ -1,10 +1,11 @@
 import { C } from '@/lib-client/palette';
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { CONTACT_EMAIL } from '@/lib/contact';
 
 const APP     = 'TEC Life';
 const DOMAIN  = 'life.tecosystem.app';
-const UPDATED = '3 July 2026';
+const UPDATED = '8 December 2026';
 
 export const metadata: Metadata = {
   title:       `Privacy Policy — ${APP}`,
@@ -24,7 +25,7 @@ export default function PrivacyPage() {
       <p style={meta}>{APP} · {DOMAIN} · Last updated: {UPDATED}</p>
 
       <h2 style={h2}>1. Overview</h2>
-      <p>The Elite Consortium (&quot;TEC&quot;, &quot;we&quot;, &quot;our&quot;, or &quot;us&quot;) operates {APP}, an application built on the Pi Network blockchain. This Privacy Policy explains how we collect, use, disclose, and safeguard your information. By using {APP}, you agree to this Privacy Policy.</p>
+      <p>TEC (&quot;we&quot;, &quot;our&quot;, or &quot;us&quot;) operates {APP}, an application built on the Pi Network blockchain. This Privacy Policy explains how we collect, use, disclose, and safeguard your information. By using {APP}, you agree to this Privacy Policy.</p>
 
       <h2 style={h2}>2. Information We Collect</h2>
       <p><strong>Pi Network identity.</strong> When you authenticate via Pi Network we receive your Pi User ID (UID), Pi username, and access tokens. We never receive or store your Pi password or private keys.</p>
@@ -48,28 +49,33 @@ export default function PrivacyPage() {
       <p>Payments are processed on the Pi Network blockchain and are immutable and may be publicly visible. {APP} is an independent developer application built on Pi Network and is not affiliated with, endorsed by, or operated by Pi Network or Minepi, Inc.</p>
 
       <h2 style={h2}>6. Third-Party Services</h2>
-      <p>We rely on Pi Network (identity &amp; payments) and our infrastructure providers (hosting and backend) to deliver {APP}. They process data only as needed to operate the service.</p>
+      <p>We rely on Pi Network (identity &amp; payments), our infrastructure providers (hosting and backend) and the AI provider in section 7 to deliver {APP}. They process data only as needed to operate the service.</p>
 
-      <h2 style={h2}>7. Data Retention</h2>
+      <h2 style={h2}>7. Life&apos;s AI Coach</h2>
+      <p>When you talk with {APP}&apos;s coach, what you write — together with what you chose to let the coach see (every summary you kept, the full text of your last kept conversation, your goals, your step this week, what you wrote in My future and the skills you listed; delete any of them in My journey and the coach no longer sees it) — is sent to one AI provider, which writes the reply: Anthropic (Claude). If it cannot answer, your words are not sent to another provider. Before anything is sent, {APP} removes the email addresses, links, phone numbers, wallet addresses and long numbers it can recognise; names cannot be recognised this way, so describe people by their role (&quot;my manager&quot;) rather than by name.</p>
+      <p>The conversation itself is not saved by TEC unless you choose to keep it. Anthropic&apos;s commercial terms say it does not use what is sent through its API to train its models, unless feedback is sent to it or it is otherwise allowed; {APP} sends it no feedback. Anthropic deletes what it receives through its API within 30 days, except when it needs to keep it longer to enforce its usage policy or to comply with the law, and it may access it for safety and security purposes. A zero-data-retention agreement can limit that, but only if Anthropic approves it, and only within its scope and exceptions. TEC has no zero-data-retention agreement with Anthropic today, and this page will say so when that changes. Anthropic may process a request in any region.</p>
+
+      <h2 style={h2}>8. Data Retention</h2>
       <p>We retain transaction and account records as long as needed to provide the service and to meet legal, accounting, and security obligations.</p>
+      <p>When you delete something in {APP} — a goal, a summary, a kept conversation, a category you switch off, or all of your Life data — it is removed from our live database at once. Our encrypted nightly backups keep a copy for up to 8 weeks, then expire. Every deletion is also recorded, by its id only and never its content, in a separate ledger; if a backup is ever restored, your deletions are applied again before {APP} serves anyone, so a restore cannot bring them back.</p>
 
-      <h2 style={h2}>8. Your Rights</h2>
+      <h2 style={h2}>9. Your Rights</h2>
       <ul>
         <li>Access — request a copy of your personal data</li>
         <li>Rectification — request correction of inaccurate data</li>
         <li>Erasure — request deletion of your personal data</li>
         <li>Portability — request transfer of your data</li>
       </ul>
-      <p>To exercise these rights, contact <a href="mailto:privacy@tec.pi" style={link}>privacy@tec.pi</a>.</p>
+      <p>To exercise these rights, contact <a href={`mailto:${CONTACT_EMAIL}`} style={link}>{CONTACT_EMAIL}</a>.</p>
 
-      <h2 style={h2}>9. Children</h2>
+      <h2 style={h2}>10. Children</h2>
       <p>{APP} is not directed to children under the age required to hold a Pi Network account, and we do not knowingly collect their data.</p>
 
-      <h2 style={h2}>10. Changes</h2>
+      <h2 style={h2}>11. Changes</h2>
       <p>We may update this Privacy Policy from time to time. Material changes are reflected by the &quot;Last updated&quot; date above.</p>
 
-      <h2 style={h2}>11. Contact</h2>
-      <p>For privacy inquiries, contact The Elite Consortium at <a href="mailto:privacy@tec.pi" style={link}>privacy@tec.pi</a>.</p>
+      <h2 style={h2}>12. Contact</h2>
+      <p>For privacy inquiries, contact TEC at <a href={`mailto:${CONTACT_EMAIL}`} style={link}>{CONTACT_EMAIL}</a>.</p>
 
       <p style={{ marginTop: 40 }}>
         <Link href="/terms" style={link}>Terms of Service</Link>{'  ·  '}

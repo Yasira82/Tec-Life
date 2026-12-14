@@ -1,4 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+// The first use, as auth-service answers it (src/lib/sso-once.ts; sso-once.test.ts covers the rest).
+vi.mock('@/lib/sso-once', () => ({ firstUse: vi.fn(async () => 'first') }));
 import { readFileSync, readdirSync } from 'node:fs';
 import { LOCALES } from '@/lib/i18n/locales';
 import { DICTIONARIES } from '@/lib/i18n/dictionaries';
@@ -564,7 +566,7 @@ describe('every language the picker offers has a dictionary', () => {
 // that would quietly undo it: a fake inference, and a level that stops being a
 // ladder.
 describe('the skills inventory keeps its boundaries', () => {
-  const page = strip(src('app/app/page.tsx'));
+  const page = strip(src('app/app/components/Skills.tsx'));
   const hook = strip(src('lib-client/life/useLife.ts'));
 
   it('the ladder is a fixed list, in order, shared by the UI and the hook', () => {
