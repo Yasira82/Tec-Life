@@ -11,6 +11,7 @@ import { C, goldA, successA } from '@/lib-client/palette';
 import { CancelProButton } from '@/components/pro/CancelProButton';
 import { useTranslation } from '@/lib/i18n';
 import { uiCopy } from '@/lib/life/ui-copy';
+import { localDigits } from '@/lib/life/digits';
 import {
   isHubNavigation,
   redirectToHubPayment,
@@ -122,7 +123,7 @@ export function LifePro({ isPro = false, daysRemaining = null }: { isPro?: boole
         </div>
         {typeof daysRemaining === 'number' && (
           <div style={{ fontSize: 12, fontWeight: soon ? 700 : 600, color: soon ? C.gold : C.subtext, marginTop: 8 }}>
-            {soon ? '⏳ ' : ''}{u.expires(daysRemaining)}
+            {soon ? '⏳ ' : ''}{localDigits(locale, u.expires(daysRemaining))}
             {soon ? <div style={{ fontWeight: 500, marginTop: 2 }}>{u.renewNote}</div> : null}
           </div>
         )}

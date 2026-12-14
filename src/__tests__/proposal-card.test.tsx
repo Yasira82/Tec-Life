@@ -28,7 +28,9 @@ beforeEach(() => {
       return { ok: true, status: 200, json: async () => ({ success: true, data: { reply: 'When will you start?', ...(proposal ? { proposal } : {}) } }) } as Response;
     }
     if (url === '/api/bff/life/goals' || url === '/api/bff/life/skills') {
-      return { ok: addStatus < 400, status: addStatus, json: async () => ({ success: true }) } as Response;
+      // The service's real answer (tec-life-service life.controller.ts): the created row, with its id.
+      const created = url.endsWith('/goals') ? { goal: { id: 'g-new' } } : { skill: { id: 's-new' } };
+      return { ok: addStatus < 400, status: addStatus, json: async () => ({ success: true, data: created }) } as Response;
     }
     if (url === '/api/bff/life/journey') return { ok: true, status: 200, json: async () => ({ success: true, data: { keeping: false, entries: [] } }) } as Response;
     return { ok: true, status: 200, json: async () => ({ success: true }) } as Response;

@@ -71,6 +71,48 @@ describe('forwardLife', () => {
     expect(res.status).toBe(200);
   });
 
+  // F1 (#155 rev. 5 §7.3): an expected refusal (403 — not an admin, or a consent that is off) was written with
+  // console.error, so every person who opened Me added three runtime «errors». On Vercel console.warn is ALSO an
+  // error level, so a 403 is written with console.info as `authorization_denied` — still in the logs for a
+  // security review, out of the error groups. 401, 5xx and network failures stay errors. The status the service
+  // decided is passed through untouched: no permission is decided here.
+  describe('what a non-2xx answer is logged as', () => {
+    const answer = (status: number) => vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status, json: async () => ({ error: 'X' }) })));
+    const spies = () => ({ info: vi.spyOn(console, 'info').mockImplementation(() => {}), warn: vi.spyOn(console, 'warn').mockImplementation(() => {}), error: vi.spyOn(console, 'error').mockImplementation(() => {}) });
+    afterEach(() => vi.restoreAllMocks());
+
+    it('403 → info `authorization_denied` with the status, method and route; never error or warn; the 403 and its body pass through', async () => {
+      answer(403);
+      const s = spies();
+      const res = await forwardLife(req({ tec_access_token: 'tok' }), 'GET', '/api/identity/life/admin/outcomes');
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'X' });
+      expect(s.info).toHaveBeenCalledWith('[bff/life] authorization_denied:', 403, 'GET', '/api/identity/life/admin/outcomes');
+      expect(s.error).not.toHaveBeenCalled();
+      expect(s.warn).not.toHaveBeenCalled();
+    });
+
+    for (const status of [401, 500, 502, 503, 504]) {
+      it(`${status} → still an error`, async () => {
+        answer(status);
+        const s = spies();
+        const res = await forwardLife(req({ tec_access_token: 'tok' }), 'POST', '/api/identity/life/goals', {});
+        expect(res.status).toBe(status);
+        expect(s.error).toHaveBeenCalledWith('[bff/life] gateway error:', status, 'POST', '/api/identity/life/goals');
+        expect(s.info).not.toHaveBeenCalled();
+      });
+    }
+
+    it('a network failure → still an error, and 503', async () => {
+      vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('ECONNRESET'); }));
+      const s = spies();
+      const res = await forwardLife(req({ tec_access_token: 'tok' }), 'GET', '/api/identity/life/goals');
+      expect(res.status).toBe(503);
+      expect(s.error).toHaveBeenCalled();
+      expect(s.info).not.toHaveBeenCalled();
+    });
+  });
+
   it('503 when the gateway is not configured, before any network call', async () => {
     process.env.API_GATEWAY_URL = '';
     vi.resetModules();

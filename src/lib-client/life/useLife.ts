@@ -1,7 +1,7 @@
 'use client';
 
 import { asBudget, asCashflow, asList } from './shapes';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { LifeArea } from '@/lib/life/future-copy';
 
 // TEC Life (C-106) client hooks. Self-declared personal context — the caller's own
@@ -60,14 +60,18 @@ export function useGoals() {
 
   useEffect(() => reload(), [reload]);
 
-  const mutate = useCallback(async (fn: () => Promise<Response>) => {
+  // true when the server kept it — so a form can stay open on a refusal (the redesign's goal
+  // sheet closes only on success). Callers that ignore the answer behave exactly as before.
+  const mutate = useCallback(async (fn: () => Promise<Response>): Promise<boolean> => {
     setBusy(true);
     setError(null);
     try {
       await readJson(await fn());
       reload();
+      return true;
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Action failed');
+      return false;
     } finally {
       setBusy(false);
     }
@@ -114,11 +118,19 @@ export function useGoals() {
       body: JSON.stringify({ status }),
     })), [mutate]);
 
+  /** Several fields at once, through the same PATCH route and schema (the redesign's edit sheet). */
+  const updateGoal = useCallback((id: string, patch: { title?: string; description?: string | null; target_amount?: number | null; area?: LifeArea | null }) =>
+    mutate(() => fetch(`/api/bff/life/goals/${id}`, {
+      method: 'PATCH', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    })), [mutate]);
+
   const removeGoal = useCallback((id: string) =>
     mutate(() => fetch(`/api/bff/life/goals/${id}`, { method: 'DELETE', credentials: 'include' })),
     [mutate]);
 
-  return { goals, loading, error, busy, reload, addGoal, addProgress, setStatus, setDescription, setArea, removeGoal };
+  return { goals, loading, error, busy, reload, addGoal, addProgress, setStatus, setDescription, setArea, updateGoal, removeGoal };
 }
 
 // ── Skills (C-106 §4) ────────────────────────────────────────
@@ -146,14 +158,20 @@ export function useSkills() {
   const [error,   setError]   = useState<string | null>(null);
   const [busy,    setBusy]    = useState(false);
 
+  // Only the NEWEST read may write: a read that answers after a later one (started when the list was
+  // first shown, overtaken by the read after an edit) must not put an older list back. Owner review of
+  // the redesign chain, 28 Nov 2026. A late answer changes nothing — not the list, the error or loading.
+  const asked = useRef(0);
   const reload = useCallback(() => {
+    const n = ++asked.current;
+    const current = () => n === asked.current;
     setLoading(true);
     setError(null);
     fetch('/api/bff/life/skills', { credentials: 'include', cache: 'no-store' })
       .then(readJson)
-      .then((d) => setSkills(asList<Skill>(d.skills)))
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Failed to load skills'))
-      .finally(() => setLoading(false));
+      .then((d) => { if (current()) setSkills(asList<Skill>(d.skills)); })
+      .catch((e: unknown) => { if (current()) setError(e instanceof Error ? e.message : 'Failed to load skills'); })
+      .finally(() => { if (current()) setLoading(false); });
   }, []);
 
   useEffect(() => reload(), [reload]);
@@ -329,7 +347,9 @@ export function useConsent() {
 
   useEffect(() => reload(), [reload]);
 
-  const grant = useCallback(async (category: LifeDataCategory, granted: boolean) => {
+  // true when the server stored it. Callers that ignore the answer behave as before; the
+  // redesign's privacy section uses it to keep a confirmation open until the result is known.
+  const grant = useCallback(async (category: LifeDataCategory, granted: boolean): Promise<boolean> => {
     setSaving(true);
     setError(null);
     // Optimistic, then reconciled with the server's answer — the toggle must
@@ -343,9 +363,11 @@ export function useConsent() {
       });
       const data = await readJson(res);
       setConsent((data.consent as ConsentEntry[]) ?? []);
+      return true;
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Failed to save');
       reload(); // roll back to server truth
+      return false;
     } finally {
       setSaving(false);
     }
@@ -478,14 +500,18 @@ export function useBudget(period?: string) {
 
   useEffect(() => reload(), [reload]);
 
-  const mutate = useCallback(async (fn: () => Promise<Response>) => {
+  // Resolves true when the server accepted the change, false when it did not — a caller that closes a form
+  // on success must know which (the redesign's budget, A1). The current design ignores the value.
+  const mutate = useCallback(async (fn: () => Promise<Response>): Promise<boolean> => {
     setBusy(true);
     setError(null);
     try {
       await readJson(await fn());
       reload();
+      return true;
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Action failed');
+      return false;
     } finally {
       setBusy(false);
     }
@@ -509,7 +535,7 @@ export interface CashflowSide { total: string; lines: { label: string; amount_pi
 export interface Cashflow {
   period:     string;
   in:         CashflowSide | null;
-  in_status:  number | null;
+  in_status:  number | 'partial' | null;
   out:        CashflowSide | null;
   out_status: number | 'partial' | null;
   net:        string | null;
@@ -520,17 +546,26 @@ export function useCashflow(period?: string) {
   const [loading,  setLoading]  = useState(true);
   const [error,    setError]    = useState<string | null>(null);
   const q = period ? `?period=${encodeURIComponent(period)}` : '';
+  // Only the newest read may write: a retry tapped while an older read is still out must not be overwritten by it.
+  const asked = useRef(0);
 
-  useEffect(() => {
+  const reload = useCallback(() => {
+    const n = ++asked.current;
+    // A new read clears the last one at once: a figure from an earlier read is never shown while (or after)
+    // a new read is out — on failure the screen says so, it does not keep the old numbers (owner review of #140).
+    setCashflow(null);
     setLoading(true);
+    setError(null);
     fetch(`/api/bff/life/cashflow${q}`, { credentials: 'include', cache: 'no-store' })
       .then(readJson)
-      .then((d) => { const c = asCashflow(d); setCashflow(c); if (!c) setError('Unexpected cash flow'); })
-      .catch((e: unknown) => { setCashflow(null); setError(e instanceof Error ? e.message : 'Failed to load cash flow'); })
-      .finally(() => setLoading(false));
+      .then((d) => { if (n === asked.current) { const c = asCashflow(d); setCashflow(c); if (!c) setError('Unexpected cash flow'); } })
+      .catch((e: unknown) => { if (n === asked.current) { setCashflow(null); setError(e instanceof Error ? e.message : 'Failed to load cash flow'); } })
+      .finally(() => { if (n === asked.current) setLoading(false); });
   }, [q]);
 
-  return { cashflow, loading, error };
+  useEffect(() => { reload(); }, [reload]);
+
+  return { cashflow, loading, error, reload };
 }
 
 export function useActivity(limit = 25) {

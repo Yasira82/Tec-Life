@@ -1,6 +1,7 @@
 'use client';
 
 import { C } from '@/lib-client/palette';
+import { reportClientError } from '@/lib-client/observability/clientErrors';
 
 import { Component, ErrorInfo, ReactNode } from 'react';
 
@@ -26,6 +27,9 @@ export class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo): void {
     console.error('[ErrorBoundary]', error, errorInfo);
+    // A render error stops here and never reaches window.onerror, so the boundary reports it itself (F2): its
+    // shape only — never its message, which is still shown on this screen as before.
+    reportClientError(error, 'boundary');
   }
 
   render(): ReactNode {

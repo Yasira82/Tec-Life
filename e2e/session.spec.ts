@@ -24,14 +24,29 @@ async function signedIn(page: Page) {
 
 /** The BFF answered here, so the page renders as signed in with an empty Life. */
 async function fakeBff(page: Page, counted: string[]) {
+  // Server-side state lets the browser verify persistence across a fresh read and reload.
+  let journeyKeeping = false;
+  const journeyEntries: Record<string, unknown>[] = [];
   await page.route('**/api/bff/**', async (route) => {
     const req = route.request(); const p = new URL(req.url()).pathname;
     if (p === '/api/bff/life/session/count') { counted.push(String((req.postDataJSON() ?? {}).metric)); return route.fulfill(ok({})); }
     if (p === '/api/bff/life/talk')          return route.fulfill(ok({ reply: 'I hear you. When did it last happen?' }));
     if (p === '/api/bff/life/summary')       return route.fulfill(ok({ summary: { problem: 'You stay up late', understanding: 'It starts with scrolling', step: null } }));
-    if (p === '/api/bff/life/journey' && req.method() === 'GET') return route.fulfill(ok({ keeping: false, entries: [] }));
+    if (p === '/api/bff/life/consent' && req.method() === 'PUT') {
+      journeyKeeping = (req.postDataJSON() as { consent?: { JOURNEY?: boolean } })?.consent?.JOURNEY === true;
+      return route.fulfill(ok({}));
+    }
+    if (p === '/api/bff/life/journey' && req.method() === 'GET') return route.fulfill(ok({ keeping: journeyKeeping, entries: journeyEntries }));
     if (p === '/api/bff/life/conversations') return route.fulfill(ok({ keeping: false, configured: true, conversations: [] }));
-    if (p === '/api/bff/life/journey')       return route.fulfill(ok({ entry: { id: 'j1', step_outcome: null, created_at: '2026-10-17T10:00:00.000Z', ...(req.postDataJSON() ?? {}) } }));
+    if (p === '/api/bff/life/journey' && req.method() === 'POST') {
+      // The fake backend enforces the same consent boundary as production: no write before JOURNEY consent.
+      if (!journeyKeeping) {
+        return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ success: false, error: 'journey_consent_required' }) });
+      }
+      const entry = { id: 'j1', step_outcome: null, created_at: '2026-10-17T10:00:00.000Z', ...(req.postDataJSON() ?? {}) };
+      journeyEntries.unshift(entry);
+      return route.fulfill(ok({ entry }));
+    }
     if (p === '/api/bff/life/goals')        return route.fulfill(ok({ goals: [] }));
     if (p === '/api/bff/life/skills')       return route.fulfill(ok({ skills: [] }));
     if (p === '/api/bff/life/trajectory')   return route.fulfill(ok({ projectable: false, reason: 'not_enough_data', goals: [] }));
@@ -126,6 +141,15 @@ test('keeping a summary: the conversation goes to talk and summary only; what is
   expect(kept[0]!.text).toContain('You stay up late');
   expect(seen.filter((r) => r.where === 'PUT /api/bff/life/consent').map((r) => r.text.split('\n').at(-1)))
     .toEqual([JSON.stringify({ consent: { JOURNEY: true } })]);
+
+  // After a reload the kept summary is read back and shown (the fake keeps what was POSTed, as the service does).
+  await page.reload();
+  await page.getByRole('button', { name: 'Start' }).first().waitFor();
+  await page.getByRole('button', { name: 'My journey — conversations and summaries' }).click();
+  const savedSummary = page.getByRole('button', { name: /You stay up late/ });
+  await expect(savedSummary).toBeVisible();
+  await savedSummary.click();
+  await expect(page.getByText('It starts with scrolling', { exact: true })).toBeVisible();
 
   const stored = await page.evaluate(() => {
     const dump = (st: Storage) => Array.from({ length: st.length }, (_, i) => `${st.key(i)}=${st.getItem(st.key(i)!)}`).join('|');

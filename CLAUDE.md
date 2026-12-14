@@ -172,6 +172,10 @@ Live on Mainnet — all complete (SSoT: architecture/app-fleet.yaml):
      own recent events from Analytics (GET /analytics/me/activity, strict own-scope,
      fails closed) via /api/bff/life/activity. C-106 §4 — Life PRESENTS activity from
      Analytics, never stores or re-derives transaction truth.
+     → In the OLD design only. Dropped from the redesign by the owner (4 Dec 2026): these are
+       the person's TEC events, whose place is the Hub / Analytics, and payments already show
+       in the budget and the cash flow (docs/REDESIGN_ROLLOUT_DESIGN.md §3). The route and
+       Activity.tsx go when the old design is removed — not before.
   ✅ FEATURE slice 3 — Goal progress tracking (self-declared, strong consistency):
      LifeGoal gains target_amount (optional π target) + progress. Log progress
      (POST /identity/life/goals/:id/progress via /api/bff/life/goals/:id/progress) →

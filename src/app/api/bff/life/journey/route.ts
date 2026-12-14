@@ -23,6 +23,9 @@ const EntrySchema = z.object({
   // Chosen by the person from a closed list — never free text, never inferred.
   feeling_start: z.enum(FEELINGS).nullable().optional(),
   feeling_end:   z.enum(FEELINGS).nullable().optional(),
+  // C2 D7 (docs/C2_PATTERNS_DESIGN.md §4.1): the phone's day when the summary is kept. Optional; the service
+  // checks it against its own date (±1 day). Never an owner, never a time zone.
+  kept_day:      z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
 });
 
 export async function GET(req: NextRequest) {
@@ -32,8 +35,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const parsed = EntrySchema.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return NextResponse.json({ error: 'VALIDATION_ERROR' }, { status: 400 });
-  const { problem, understanding, step, ...rest } = parsed.data;
+  const { problem, understanding, step, kept_day, ...rest } = parsed.data;
   // Only the memory fields the person filled travel; an empty one is not sent.
   const memory = Object.fromEntries(Object.entries(rest).filter(([, v]) => v));
-  return forwardLife(req, 'POST', '/api/identity/life/journey', { problem, understanding, step: step || null, ...memory });
+  return forwardLife(req, 'POST', '/api/identity/life/journey', { problem, understanding, step: step || null, ...memory, ...(kept_day ? { kept_day } : {}) });
 }

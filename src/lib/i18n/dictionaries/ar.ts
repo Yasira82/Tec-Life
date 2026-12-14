@@ -31,6 +31,8 @@ export const ar = {
     welcomeName: 'مرحباً، {name}',
     subtitle:    'ابنِ نفسك خطوة بخطوة',
     nav: { home: 'الرئيسية', goals: 'مستقبلي', skills: 'المهارات', activity: 'النشاط', settings: 'الإعدادات' },
+    // The redesign (Phase 1, behind the server switch): its four tabs, and the label that tells a tester which design they are on.
+    v2: { preview: 'معاينة التصميم الجديد', tabs: { today: 'اليوم', goals: 'أهدافي', mirror: 'عدسة', me: 'أنا' } },
     home: {
       focus: 'تركيزك',
       focusHint: 'الأقرب للاكتمال',
@@ -71,7 +73,7 @@ export const ar = {
       shareNote: 'لا يقرأ TEC AI في الـ Hub إلا ما تفعّله هنا — كل شيء مغلق حتى تفعّله.',
       // Who answers, named (owner, 2026-10-30): TEC AI keeps Gemini for quality, so the switch says so.
       shareProvider: 'يجيب TEC AI أساسًا باستخدام نموذج Gemini من Google: ما تفعّله هنا يُرسَل إلى Google ليجيبك، وقد تحتفظ به Google وتستخدمه لتحسين خدماتها. محادثاتك مع مدرّب Life نفسه لا تذهب إلى هناك.',
-      checkin: 'متابعة أسبوعية', checkinDesc: 'تذكير في TEC Alert إذا مرّ أسبوع على هدف دون خطوة (مرة في الأسبوع على الأكثر)، ومراجعة قصيرة لشهرك في الأسبوع الأول من الشهر.', journey: 'الاحتفاظ بمسيرتي', journeyDesc: 'الاحتفاظ بخلاصات محادثات Life التي تؤكدها، ليكمل Life من حيث كنت. إيقافه يحذفها كلها.', conversations: 'الاحتفاظ بمحادثاتي كاملة', conversationsDesc: 'الاحتفاظ بمحادثات Life كاملة، مشفّرة، لتكملها لاحقًا. إيقافه يحذفها كلها.',
+      checkin: 'متابعة أسبوعية', checkinDesc: 'تذكير في TEC Alert إذا مرّ أسبوع على هدف دون خطوة (مرة في الأسبوع على الأكثر)، ومراجعة قصيرة لشهرك في الأسبوع الأول من الشهر.', journey: 'الاحتفاظ برحلتي', journeyDesc: 'الاحتفاظ بخلاصات محادثات Life التي تؤكدها، ليكمل Life من حيث كنت. إيقافه يحذفها كلها.', conversations: 'الاحتفاظ بمحادثاتي كاملة', conversationsDesc: 'الاحتفاظ بمحادثات Life كاملة، مشفّرة، لتكملها لاحقًا. إيقافه يحذفها كلها.',
       goals: 'الأهداف',
       skills: 'المهارات',
       preferences: 'التفضيلات',
@@ -89,7 +91,7 @@ export const ar = {
       kLevel: 'رفع مستوى مهارة',
       kPref: 'تغيير التفضيلات',
       deleteTitle: 'احذف بياناتي في Life',
-      deleteDesc: 'الأهداف والمهارات والتفضيلات وسقوف الميزانية ومسيرتك ومحادثاتك المحفوظة وهذه الأذونات. مدفوعاتك وحسابك في TEC لا يُمسّان.',
+      deleteDesc: 'الأهداف والمهارات والتفضيلات وسقوف الميزانية ورحلتك ومحادثاتك المحفوظة وهذه الأذونات. مدفوعاتك وحسابك في TEC لا يُمسّان.',
       delete: 'حذف',
       confirm: 'اضغط مرة أخرى للتأكيد — لا يمكن التراجع',
       deleting: 'جارٍ الحذف…',

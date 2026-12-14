@@ -91,6 +91,12 @@ describe('Budget', () => {
     render(<Budget />);
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(en.budget.unavailable));
   });
+
+  it('malformed caps from identity: the BFF answers 502 — the current design says it could not read your budget (owner review of #136)', async () => {
+    vi.stubGlobal('fetch', respond({ '/api/bff/life/budget': [502, { error: 'Service unavailable' }] }));
+    render(<Budget />);
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(en.budget.unavailable));
+  });
 });
 
 describe('Cashflow', () => {

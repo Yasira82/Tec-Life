@@ -1,3 +1,4 @@
+import { localDayKey } from '@/lib/life/step-week';
 /**
  * Life's conversation — nothing saved (KB First Session Spec §2, §5, §8).
  *
@@ -222,7 +223,7 @@ describe('keeping a summary', () => {
     await screen.findByText(s.keepSaved);
     expect(JSON.parse(consents()[0]!.body)).toEqual({ consent: { JOURNEY: true } });
     const kept = JSON.parse(keeps()[0]!.body);
-    expect(kept).toEqual({ problem: 'I stay up late on weekdays', understanding: 'It starts with scrolling after 11', step: 'Phone in the kitchen' });
+    expect(kept).toEqual({ problem: 'I stay up late on weekdays', understanding: 'It starts with scrolling after 11', step: 'Phone in the kitchen', kept_day: localDayKey() });   // C2 D7: the phone's day at the tap
     expect(keeps()[0]!.body).not.toContain(MARKER); // the conversation is not what is kept
   });
 
@@ -318,7 +319,7 @@ describe('personal memory', () => {
     click(s.keepSaveOn);
     await screen.findByText(s.keepSaved);
     expect(JSON.parse(keeps()[0]!.body)).toEqual({
-      problem: 'You stay up late', understanding: 'u', step: null, tried: 'Water, gum, a five-minute wait', helped: 'Fasting',
+      problem: 'You stay up late', understanding: 'u', step: null, tried: 'Water, gum, a five-minute wait', helped: 'Fasting', kept_day: localDayKey(),
     });
   });
 
@@ -354,6 +355,6 @@ describe('professional memory in the summary — practice, own words, chosen fee
     fireEvent.click(screen.getAllByRole('button', { name: s.feel.HOPEFUL })[1]!);   // the end: their choice
     click(s.keepSaveOn);
     await screen.findByText(s.keepSaved);
-    expect(JSON.parse(keeps()[0]!.body)).toEqual({ problem: 'p', understanding: 'u', step: null, practice: 'I walk after dinner', words: 'I will not go back', feeling_end: 'HOPEFUL' });
+    expect(JSON.parse(keeps()[0]!.body)).toEqual({ problem: 'p', understanding: 'u', step: null, practice: 'I walk after dinner', words: 'I will not go back', feeling_end: 'HOPEFUL', kept_day: localDayKey() });
   });
 });

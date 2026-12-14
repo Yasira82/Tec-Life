@@ -4,6 +4,7 @@ import { C } from '@/lib-client/palette';
 import { useTrajectory } from '@/lib-client/life/useLife';
 import { useTranslation } from '@/lib/i18n';
 import { card, fmtPi } from './shared';
+import { localDigits } from '@/lib/life/digits';
 
 // ── Pace (C-106 §4 — personal trajectory) ────────────────────────────────────
 //
@@ -15,7 +16,8 @@ import { card, fmtPi } from './shared';
 // one entry, or several on a single day, there is no pace, and the panel says
 // so instead of dividing by a day and naming a Thursday.
 export function Pace() {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
+  const d = (v: string | number) => localDigits(locale, v);
   const tr = t.life.trajectory;
   const { trajectory, loading } = useTrajectory();
 
@@ -28,7 +30,7 @@ export function Pace() {
         <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.6, textTransform: 'uppercase', color: C.gold }}>
           {tr.title}
         </span>
-        <span style={{ fontSize: 11, color: C.faint }}>{tr.window.replace('{n}', String(window_days))}</span>
+        <span style={{ fontSize: 11, color: C.faint }}>{d(tr.window.replace('{n}', String(window_days)))}</span>
       </div>
 
       {!projectable ? (
@@ -37,13 +39,13 @@ export function Pace() {
         <>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
             <span style={{ fontSize: 26, fontWeight: 900, color: C.gold, fontVariantNumeric: 'tabular-nums' }}>
-              π {fmtPi(pi_per_week)}
+              π {d(fmtPi(pi_per_week))}
             </span>
             <span style={{ fontSize: 12, color: C.subtext }}>{tr.perWeek}</span>
             <span style={{ flex: 1 }} />
             <span style={{ fontSize: 11.5, color: C.faint }}>
-              {active_days} {tr.activeDays}
-              {completed_in_window > 0 && ` · ${tr.completed.replace('{n}', String(completed_in_window))}`}
+              {d(active_days)} {tr.activeDays}
+              {completed_in_window > 0 && ` · ${d(tr.completed.replace('{n}', String(completed_in_window)))}`}
             </span>
           </div>
 
@@ -58,7 +60,7 @@ export function Pace() {
                     {g.title}
                   </span>
                   <span style={{ fontSize: 13, fontWeight: 800, color: C.gold, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
-                    {g.eta_days} {tr.days}
+                    {d(g.eta_days)} {tr.days}
                   </span>
                 </div>
               ))}

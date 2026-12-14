@@ -19,9 +19,12 @@ export function asBudget(v: unknown): Budget | null {
   const lines: BudgetLine[] = asList(v.lines)
     .filter((l) => typeof l.category === 'string' && typeof l.cap_pi === 'string')
     .map((l) => ({ category: l.category as string, cap_pi: l.cap_pi as string, spent_pi: str(l.spent_pi), pct: num(l.pct), over: bool(l.over) }));
-  const unallocated = asList(v.unallocated)
+  const rawUnallocated = Array.isArray(v.unallocated) ? v.unallocated : [];
+  const unallocated = asList(rawUnallocated)
     .filter((u) => typeof u.source === 'string' && typeof u.spent_pi === 'string')
     .map((u) => ({ source: u.source as string, spent_pi: u.spent_pi as string }));
+  // A malformed unallocated item is not dropped quietly: the budget is unread, said with a retry (me-budget.test).
+  if (unallocated.length !== rawUnallocated.length) return null;
   return { period: v.period, lines, unallocated, spent_total: str(v.spent_total), spent_status: status(v.spent_status) };
 }
 
@@ -39,5 +42,5 @@ export function asCashflow(v: unknown): Cashflow | null {
   if (!isObj(v) || typeof v.period !== 'string') return null;
   const inSide = asSide(v.in); const outSide = asSide(v.out);
   if (inSide === undefined || outSide === undefined) return null;
-  return { period: v.period, in: inSide, in_status: num(v.in_status), out: outSide, out_status: status(v.out_status), net: str(v.net) };
+  return { period: v.period, in: inSide, in_status: status(v.in_status), out: outSide, out_status: status(v.out_status), net: str(v.net) };
 }
