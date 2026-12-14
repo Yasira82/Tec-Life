@@ -4,7 +4,7 @@
 //
 // The four rules the current data supports (C0's methods), and nothing else:
 //   no_steps                  an ACTIVE goal whose description has no step lines;
-//   steps_none_ticked         an ACTIVE goal with step lines, none of them ticked;
+//   steps_none_ticked         an ACTIVE goal with step lines, none of them ticked, last changed before today;
 //   not_yet_3_in_a_row        the step being followed answered «not yet» on three consecutive days, the latest
 //                             of them today or yesterday (step answers exist for the last 14 days only);
 //   measure_without_followup  a «before» value recorded on a summary, and the «after» question never answered
@@ -153,7 +153,12 @@ export function goalFriction(goal: FrictionGoal, now: Date, ev: GoalEval | undef
   const record: SourceRecord = { kind: 'goal', id: goal.id, day };
   const base = { ...EMPTY, goalId: goal.id, subject: goal.title, stepCount: null, measureLabel: null, stepLines: steps.map((x) => x.text) };
   if (steps.length === 0) return make('no_steps', [record], base, now);
-  if (steps.every((s) => !s.done)) return make('steps_none_ticked', [record], { ...base, stepCount: steps.length }, now);
+  // Not on the day of the goal's last change (docs/C1_NEW_GOAL_GRACE.md): a goal made or rewritten today has had
+  // no day yet in which a step could be followed. Tomorrow, on the phone's calendar, the rule reads it again.
+  if (steps.every((s) => !s.done)) {
+    if (day >= localDayKey(now)) return null;
+    return make('steps_none_ticked', [record], { ...base, stepCount: steps.length }, now);
+  }
   return null;
 }
 

@@ -231,6 +231,14 @@ describe('§5 — each goal on its own', () => {
     const g = goal('a', { updated_at: at(ago(1)) });              // corrected yesterday: the goal changed, no step logged
     expect(goalFriction(g, NOW, ev(at(ago(20))))?.value.daysWithout).toBe(20);
   });
+
+  it('the one-day wait of steps_none_ticked does not delay progress_stopped (docs/C1_NEW_GOAL_GRACE.md §3)', () => {
+    // Changed today, unticked steps, last logged step 20 days ago: the wait is steps_none_ticked's alone.
+    const g = goal('a', { description: '- [ ] one\n- [ ] two', updated_at: at(TODAY) });
+    const f = goalFriction(g, NOW, ev(at(ago(20))));
+    expect(f?.method).toBe('progress_stopped');
+    expect(f?.value.daysWithout).toBe(20);
+  });
 });
 
 describe('the words, in 12 languages', () => {

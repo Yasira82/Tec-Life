@@ -51,7 +51,7 @@ const en: StoredCopy = {
     src: { lastChange: 'Last change to the goal: {d} — not when this began.', stepsHead: 'The goal’s step lines:', answer: '{d} — «not yet»', measure: '«{l}»: {v} before the step, recorded on {d}. No number after it yet.', openGoal: 'Open the goal', openJourney: 'Open My journey' },
   method: {
     no_steps: 'The goal’s description has no step line.',
-    steps_none_ticked: 'The goal has {n} step lines, and none of them is ticked.',
+    steps_none_ticked: 'The goal has {n} step lines, none of them is ticked, and it was last changed before today.',
     not_yet_3_in_a_row: 'Your answers on this step: {d} — «not yet». The rule: 3 «not yet» answers in a row on the same step.',
     measure_without_followup: 'Your value before the step was recorded on {d}; the «after» question has not been answered.',
   },
@@ -83,7 +83,7 @@ const COPY: Partial<Record<Locale, StoredCopy>> = {
     src: { lastChange: 'آخر تعديل على الهدف: {d} — وليس تاريخ بداية التعطّل.', stepsHead: 'أسطر الخطوات في الهدف:', answer: '{d} — «ليس بعد»', measure: '«{l}»: {v} قبل الخطوة، مسجّل يوم {d}. لا يوجد رقم بعدها بعد.', openGoal: 'افتح الهدف', openJourney: 'افتح رحلتي' },
     method: {
       no_steps: 'وصف الهدف لا يحتوي أي سطر خطوة.',
-      steps_none_ticked: 'للهدف {n} أسطر خطوات، ولا واحد منها معلَّم.',
+      steps_none_ticked: 'للهدف {n} أسطر خطوات، ولا واحد منها معلَّم، وآخر تعديل عليه قبل اليوم.',
       not_yet_3_in_a_row: 'إجاباتك على هذه الخطوة: {d} «ليس بعد». الطريقة: ٣ إجابات «ليس بعد» متتالية على نفس الخطوة.',
       measure_without_followup: 'قيمتك قبل الخطوة مسجّلة يوم {d}، وسؤال «بعدها» لم يُجب بعد.',
     },
@@ -112,7 +112,7 @@ const COPY: Partial<Record<Locale, StoredCopy>> = {
     src: { lastChange: 'Último cambio en la meta: {d} — no es cuándo empezó esto.', stepsHead: 'Las líneas de pasos de la meta:', answer: '{d} — «todavía no»', measure: '«{l}»: {v} antes del paso, registrado el {d}. Aún no hay número después.', openGoal: 'Abrir la meta', openJourney: 'Abrir Mi camino' },
     method: {
       no_steps: 'La descripción de la meta no tiene ninguna línea de paso.',
-      steps_none_ticked: 'La meta tiene {n} líneas de pasos, y ninguna está marcada.',
+      steps_none_ticked: 'La meta tiene {n} líneas de pasos, ninguna está marcada, y su último cambio fue antes de hoy.',
       not_yet_3_in_a_row: 'Tus respuestas a este paso: {d} — «todavía no». La regla: 3 respuestas «todavía no» seguidas en el mismo paso.',
       measure_without_followup: 'Tu valor antes del paso se registró el {d}; la pregunta del «después» no tiene respuesta.',
     },
@@ -139,7 +139,7 @@ const COPY: Partial<Record<Locale, StoredCopy>> = {
     src: { lastChange: 'Dernière modification de l’objectif : {d} — pas le début de ceci.', stepsHead: 'Les lignes d’étapes de l’objectif :', answer: '{d} — «pas encore»', measure: '«{l}» : {v} avant l’étape, noté le {d}. Pas encore de chiffre après.', openGoal: 'Ouvrir l’objectif', openJourney: 'Ouvrir Mon parcours' },
     method: {
       no_steps: 'La description de l’objectif n’a aucune ligne d’étape.',
-      steps_none_ticked: 'L’objectif a {n} lignes d’étapes, et aucune n’est cochée.',
+      steps_none_ticked: 'L’objectif a {n} lignes d’étapes, aucune n’est cochée, et sa dernière modification date d’avant aujourd’hui.',
       not_yet_3_in_a_row: 'Vos réponses à cette étape : {d} — «pas encore». La règle : 3 réponses «pas encore» de suite sur la même étape.',
       measure_without_followup: 'Votre valeur avant l’étape a été notée le {d} ; la question «après» n’a pas de réponse.',
     },
@@ -166,7 +166,7 @@ const COPY: Partial<Record<Locale, StoredCopy>> = {
     src: { lastChange: 'Última alteração na meta: {d} — não é quando isto começou.', stepsHead: 'As linhas de passos da meta:', answer: '{d} — «ainda não»', measure: '«{l}»: {v} antes do passo, registrado em {d}. Ainda sem número depois.', openGoal: 'Abrir a meta', openJourney: 'Abrir Minha jornada' },
     method: {
       no_steps: 'A descrição da meta não tem nenhuma linha de passo.',
-      steps_none_ticked: 'A meta tem {n} linhas de passos, e nenhuma está marcada.',
+      steps_none_ticked: 'A meta tem {n} linhas de passos, nenhuma está marcada, e a última mudança foi antes de hoje.',
       not_yet_3_in_a_row: 'Suas respostas a este passo: {d} — «ainda não». A regra: 3 respostas «ainda não» seguidas no mesmo passo.',
       measure_without_followup: 'Seu valor antes do passo foi registrado em {d}; a pergunta do «depois» não foi respondida.',
     },
@@ -193,7 +193,7 @@ const COPY: Partial<Record<Locale, StoredCopy>> = {
     src: { lastChange: 'Hedefteki son değişiklik: {d} — bunun başladığı tarih değil.', stepsHead: 'Hedefin adım satırları:', answer: '{d} — «henüz değil»', measure: '«{l}»: adımdan önce {v}, {d} tarihinde kaydedildi. Sonrası için henüz sayı yok.', openGoal: 'Hedefi aç', openJourney: 'Yolculuğumu aç' },
     method: {
       no_steps: 'Hedefin açıklamasında hiç adım satırı yok.',
-      steps_none_ticked: 'Hedefin {n} adım satırı var ve hiçbiri işaretli değil.',
+      steps_none_ticked: 'Hedefin {n} adım satırı var, hiçbiri işaretli değil ve son değişikliği bugünden önce.',
       not_yet_3_in_a_row: 'Bu adıma cevapların: {d} — «henüz değil». Kural: aynı adıma üst üste 3 «henüz değil» cevabı.',
       measure_without_followup: 'Adımdan önceki değerin {d} tarihinde kaydedildi; «sonra» sorusu cevaplanmadı.',
     },
@@ -220,7 +220,7 @@ const COPY: Partial<Record<Locale, StoredCopy>> = {
     src: { lastChange: 'Последнее изменение цели: {d} — это не начало ситуации.', stepsHead: 'Строки шагов цели:', answer: '{d} — «ещё нет»', measure: '«{l}»: {v} до шага, записано {d}. Числа «после» пока нет.', openGoal: 'Открыть цель', openJourney: 'Открыть Мой путь' },
     method: {
       no_steps: 'В описании цели нет ни одной строки шага.',
-      steps_none_ticked: 'У цели строк шагов: {n}, и ни одна не отмечена.',
+      steps_none_ticked: 'У цели строк шагов: {n}, ни одна не отмечена, и последнее изменение было до сегодняшнего дня.',
       not_yet_3_in_a_row: 'Ваши ответы на этот шаг: {d} — «ещё нет». Правило: 3 ответа «ещё нет» подряд на один шаг.',
       measure_without_followup: 'Значение до шага записано {d}; на вопрос «после» ответа нет.',
     },
@@ -247,7 +247,7 @@ const COPY: Partial<Record<Locale, StoredCopy>> = {
     src: { lastChange: 'लक्ष्य में आख़िरी बदलाव: {d} — यह शुरू होने की तारीख़ नहीं है।', stepsHead: 'लक्ष्य की कदम-पंक्तियाँ:', answer: '{d} — «अभी नहीं»', measure: '«{l}»: कदम से पहले {v}, {d} को दर्ज। बाद की संख्या अभी नहीं।', openGoal: 'लक्ष्य खोलें', openJourney: 'मेरी यात्रा खोलें' },
     method: {
       no_steps: 'लक्ष्य के विवरण में कोई कदम-पंक्ति नहीं है।',
-      steps_none_ticked: 'लक्ष्य में {n} कदम-पंक्तियाँ हैं, और किसी पर निशान नहीं है।',
+      steps_none_ticked: 'लक्ष्य में {n} कदम-पंक्तियाँ हैं, किसी पर निशान नहीं है, और उसमें आख़िरी बदलाव आज से पहले हुआ।',
       not_yet_3_in_a_row: 'इस कदम पर आपके जवाब: {d} — «अभी नहीं»। नियम: एक ही कदम पर लगातार 3 «अभी नहीं»।',
       measure_without_followup: 'कदम से पहले का मान {d} को दर्ज हुआ; «बाद में» का सवाल अनुत्तरित है।',
     },
@@ -274,7 +274,7 @@ const COPY: Partial<Record<Locale, StoredCopy>> = {
     src: { lastChange: 'Perubahan terakhir pada tujuan: {d} — bukan kapan ini dimulai.', stepsHead: 'Baris langkah tujuan:', answer: '{d} — «belum»', measure: '«{l}»: {v} sebelum langkah, dicatat pada {d}. Belum ada angka sesudahnya.', openGoal: 'Buka tujuan', openJourney: 'Buka Perjalananku' },
     method: {
       no_steps: 'Deskripsi tujuan tidak punya baris langkah.',
-      steps_none_ticked: 'Tujuan punya {n} baris langkah, dan tak satu pun dicentang.',
+      steps_none_ticked: 'Tujuan punya {n} baris langkah, tak satu pun dicentang, dan terakhir diubah sebelum hari ini.',
       not_yet_3_in_a_row: 'Jawabanmu untuk langkah ini: {d} — «belum». Aturannya: 3 jawaban «belum» berturut-turut pada langkah yang sama.',
       measure_without_followup: 'Nilaimu sebelum langkah tercatat pada {d}; pertanyaan «sesudah» belum dijawab.',
     },
@@ -301,7 +301,7 @@ const COPY: Partial<Record<Locale, StoredCopy>> = {
     src: { lastChange: 'Lần sửa mục tiêu gần nhất: {d} — không phải lúc việc này bắt đầu.', stepsHead: 'Các dòng bước của mục tiêu:', answer: '{d} — «chưa»', measure: '«{l}»: {v} trước bước, ghi ngày {d}. Chưa có con số sau đó.', openGoal: 'Mở mục tiêu', openJourney: 'Mở Hành trình của tôi' },
     method: {
       no_steps: 'Mô tả mục tiêu không có dòng bước nào.',
-      steps_none_ticked: 'Mục tiêu có {n} dòng bước, và không dòng nào được đánh dấu.',
+      steps_none_ticked: 'Mục tiêu có {n} dòng bước, không dòng nào được đánh dấu, và lần thay đổi cuối là trước hôm nay.',
       not_yet_3_in_a_row: 'Câu trả lời của bạn cho bước này: {d} — «chưa». Quy tắc: 3 câu trả lời «chưa» liên tiếp cho cùng một bước.',
       measure_without_followup: 'Giá trị trước bước được ghi vào {d}; câu hỏi «sau đó» chưa được trả lời.',
     },
@@ -328,7 +328,7 @@ const COPY: Partial<Record<Locale, StoredCopy>> = {
     src: { lastChange: '목표의 마지막 변경: {d} — 이 상황이 시작된 날짜가 아닙니다.', stepsHead: '목표의 단계 줄:', answer: '{d} — «아직»', measure: '«{l}»: 단계 전 {v}, {d}에 기록. 아직 후 숫자가 없습니다.', openGoal: '목표 열기', openJourney: '나의 여정 열기' },
     method: {
       no_steps: '목표 설명에 단계 줄이 없습니다.',
-      steps_none_ticked: '목표에 단계 줄이 {n}개 있고, 체크된 줄이 없습니다.',
+      steps_none_ticked: '목표에 단계 줄이 {n}개 있고, 체크된 줄이 없으며, 마지막 변경이 오늘 이전입니다.',
       not_yet_3_in_a_row: '이 단계에 대한 답: {d} — «아직». 규칙: 같은 단계에 연속 3번 «아직».',
       measure_without_followup: '단계 전 값이 {d}에 기록되었고, «후» 질문에는 답하지 않았습니다.',
     },
@@ -355,7 +355,7 @@ const COPY: Partial<Record<Locale, StoredCopy>> = {
     src: { lastChange: '目标最后一次修改：{d}——不是这一情况开始的日期。', stepsHead: '目标中的步骤行：', answer: '{d}——«还没有»', measure: '«{l}»：这一步之前为 {v}，记录于 {d}。之后还没有数字。', openGoal: '打开目标', openJourney: '打开我的旅程' },
     method: {
       no_steps: '目标描述中没有任何步骤行。',
-      steps_none_ticked: '目标有 {n} 行步骤，没有一行被勾选。',
+      steps_none_ticked: '目标有 {n} 行步骤，没有一行被勾选，且最后一次改动在今天之前。',
       not_yet_3_in_a_row: '你对这一步的回答：{d}——«还没有»。规则：同一步骤连续 3 次回答«还没有»。',
       measure_without_followup: '这一步之前的数值记录于 {d}；«之后»的问题还没有回答。',
     },

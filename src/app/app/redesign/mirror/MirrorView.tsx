@@ -21,6 +21,7 @@ import { followedStep, localDayKey } from '@/lib/life/step-week';
 import { fill } from '@/lib/life/today-copy';
 import { mirrorCopy, type MirrorCopy } from '@/lib/life/mirror-copy';
 import { localDigits } from '@/lib/life/digits';
+import { stepCopy } from '@/lib/life/step-copy';
 import { MirrorMoney } from './MirrorMoney';
 import { MemoryView } from './MemoryView';
 import { PatternsCard } from './PatternsCard';
@@ -174,7 +175,11 @@ function JourneyStats({ m, locale, journey, today, days }: { m: MirrorCopy; loca
       {week && (
         <div>
           <div style={{ ...muted, fontSize: 12.5 }}>{m.weekDots}</div>
-          <div data-testid="mirror-week" aria-hidden="true" style={{ display: 'flex', alignItems: 'flex-end', gap: 6, height: 44, marginTop: 6 }}>
+          {/* One image, read out day by day — the old card's dots each had a label (docs/OLD_DESIGN_REMOVAL_REVIEW.md
+              §3); hidden bars would leave a screen reader with nothing where the old design said every day. */}
+          <div data-testid="mirror-week" role="img"
+            aria-label={`${m.weekDots}: ${week.map((d) => localDigits(locale, `${d.day} · ${stepCopy(locale).dayLabel[d.answer ?? 'none']}`)).join(', ')}`}
+            style={{ display: 'flex', alignItems: 'flex-end', gap: 6, height: 44, marginTop: 6 }}>
             {week.map((d) => (
               <span key={d.day} data-answer={d.answer ?? 'none'} style={{
                 flex: 1, borderRadius: 6,
