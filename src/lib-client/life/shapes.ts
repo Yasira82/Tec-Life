@@ -9,10 +9,34 @@ const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFi
 const bool = (v: unknown): boolean | null => (typeof v === 'boolean' ? v : null);
 const status = (v: unknown): number | 'partial' | null => (v === 'partial' ? 'partial' : num(v));
 
-/** A list of objects; anything else is an empty list. */
-export function asList<T = Record<string, unknown>>(v: unknown): T[] {
-  return Array.isArray(v) ? (v.filter(isObj) as T[]) : [];
+/**
+ * A list of objects; anything else is an empty list. Its items are NOT checked, so it hands back plain records
+ * for a reader to check field by field. A typed list is `asListOf` with a parser for the item (owner review
+ * of #128, 14 Dec 2026: `asList<Goal>` cast `[{}]` to a Goal and the screen read `goal.title` of nothing).
+ */
+export function asList(v: unknown): Record<string, unknown>[] {
+  return Array.isArray(v) ? v.filter(isObj) : [];
 }
+
+/** A list whose every item is parsed; an item the parser refuses (null) is dropped, never passed on half-filled. */
+export function asListOf<T>(v: unknown, parse: (item: Record<string, unknown>) => T | null): T[] {
+  const out: T[] = [];
+  for (const item of asList(v)) {
+    const parsed = parse(item);
+    if (parsed !== null) out.push(parsed);
+  }
+  return out;
+}
+
+// Field readers for the item parsers next to each type (useLife.ts). A nullable field that is absent reads as null;
+// a field that is there with the wrong type makes the item unreadable.
+export { isObj };
+/** string | null for a nullable text field: absent or null → null; any other non-string → undefined (wrong shape). */
+export const optStr = (v: unknown): string | null | undefined => (v === undefined || v === null ? null : typeof v === 'string' ? v : undefined);
+/** number | null for a nullable number field, the same way. */
+export const optNum = (v: unknown): number | null | undefined => (v === undefined || v === null ? null : num(v) ?? undefined);
+/** One of a closed set of words, or null. */
+export const oneOf = <T extends string>(set: readonly T[], v: unknown): T | null => (typeof v === 'string' && (set as readonly string[]).includes(v) ? (v as T) : null);
 
 export function asBudget(v: unknown): Budget | null {
   if (!isObj(v) || typeof v.period !== 'string' || !Array.isArray(v.lines)) return null;

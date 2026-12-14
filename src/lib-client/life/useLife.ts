@@ -1,13 +1,14 @@
 'use client';
 
-import { asBudget, asCashflow, asList } from './shapes';
+import { asBudget, asCashflow, asListOf, isObj, oneOf, optNum, optStr } from './shapes';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { LifeArea } from '@/lib/life/future-copy';
+import { LIFE_AREAS, type LifeArea } from '@/lib/life/future-copy';
 
 // TEC Life (C-106) client hooks. Self-declared personal context — the caller's own
 // goals + preferences only (server scopes by session; the client never sends identity).
 
-export type GoalStatus = 'ACTIVE' | 'DONE' | 'ARCHIVED';
+export const GOAL_STATUSES = ['ACTIVE', 'DONE', 'ARCHIVED'] as const;
+export type GoalStatus = (typeof GOAL_STATUSES)[number];
 
 export interface Goal {
   id:            string;
@@ -29,6 +30,32 @@ export interface ActivityEvent {
   type:       string;
   payload:    Record<string, unknown> | null;
   created_at: string;
+}
+
+// ── Item parsers (owner review of #128, 14 Dec 2026) ─────────
+// Each list item is checked field by field before a screen sees it. The fields a screen reads without a guard
+// (ids, titles, the status or level it switches on, the dates it formats) must be there with the right type, or
+// the item is dropped. A nullable field that is absent reads as null; one that is there with the wrong type drops
+// the item too. Fields the type does not name are kept as they came (a later reader may use them).
+
+export function parseGoal(g: Record<string, unknown>): Goal | null {
+  const status = oneOf(GOAL_STATUSES, g.status);
+  const description = optStr(g.description);
+  const target_date = optStr(g.target_date);
+  const target_amount = optNum(g.target_amount);
+  const progress = typeof g.progress === 'number' && Number.isFinite(g.progress) ? g.progress : null;
+  if (typeof g.id !== 'string' || typeof g.title !== 'string' || !status || progress === null
+    || typeof g.created_at !== 'string' || typeof g.updated_at !== 'string'
+    || description === undefined || target_date === undefined || target_amount === undefined) return null;
+  // An area this build does not know yet reads as «no area»: the goal still shows, under no area.
+  const area = g.area === undefined ? undefined : oneOf(LIFE_AREAS, g.area);
+  return { ...g, id: g.id, title: g.title, description, status, target_date, target_amount, progress, area, created_at: g.created_at, updated_at: g.updated_at };
+}
+
+export function parseActivityEvent(e: Record<string, unknown>): ActivityEvent | null {
+  // Analytics keeps created_at nullable; an event with no time has no place on a timeline.
+  if (typeof e.id !== 'string' || typeof e.type !== 'string' || typeof e.created_at !== 'string') return null;
+  return { ...e, id: e.id, type: e.type, payload: isObj(e.payload) ? e.payload : null, created_at: e.created_at };
 }
 
 // The service wraps payloads as { success, data: {...} }.
@@ -53,7 +80,7 @@ export function useGoals() {
     setError(null);
     fetch('/api/bff/life/goals', { credentials: 'include', cache: 'no-store' })
       .then(readJson)
-      .then((d) => setGoals(asList<Goal>(d.goals)))
+      .then((d) => setGoals(asListOf(d.goals, parseGoal)))
       .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Failed to load goals'))
       .finally(() => setLoading(false));
   }, []);
@@ -152,6 +179,17 @@ export interface Skill {
   updated_at: string;
 }
 
+export const SKILL_SOURCES = ['SELF_DECLARED', 'ACTIVITY_INFERRED'] as const;
+
+export function parseSkill(k: Record<string, unknown>): Skill | null {
+  const level = oneOf(SKILL_LEVELS, k.level);
+  const source = oneOf(SKILL_SOURCES, k.source);
+  const note = optStr(k.note);
+  if (typeof k.id !== 'string' || typeof k.name !== 'string' || !level || !source || note === undefined
+    || typeof k.created_at !== 'string' || typeof k.updated_at !== 'string') return null;
+  return { ...k, id: k.id, name: k.name, level, source, note, created_at: k.created_at, updated_at: k.updated_at };
+}
+
 export function useSkills() {
   const [skills,  setSkills]  = useState<Skill[]>([]);
   const [loading, setLoading] = useState(true);
@@ -169,7 +207,7 @@ export function useSkills() {
     setError(null);
     fetch('/api/bff/life/skills', { credentials: 'include', cache: 'no-store' })
       .then(readJson)
-      .then((d) => { if (current()) setSkills(asList<Skill>(d.skills)); })
+      .then((d) => { if (current()) setSkills(asListOf(d.skills, parseSkill)); })
       .catch((e: unknown) => { if (current()) setError(e instanceof Error ? e.message : 'Failed to load skills'); })
       .finally(() => { if (current()) setLoading(false); });
   }, []);
@@ -327,6 +365,15 @@ export interface ConsentEntry {
   updated_at: string | null; // null = never answered, which is a NO
 }
 
+/** A row with a category this build does not know, or a `granted` that is not a boolean, is dropped: a switch is
+ *  drawn only for a permission whose state was read (a switch drawn OFF because it could not be read is a lie). */
+export function parseConsentEntry(c: Record<string, unknown>): ConsentEntry | null {
+  const category = oneOf(LIFE_DATA_CATEGORIES, c.category);
+  const updated_at = optStr(c.updated_at);
+  if (!category || typeof c.granted !== 'boolean' || updated_at === undefined) return null;
+  return { ...c, category, granted: c.granted, updated_at };
+}
+
 export function useConsent() {
   const [consent, setConsent] = useState<ConsentEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -337,7 +384,7 @@ export function useConsent() {
     setLoading(true);
     fetch('/api/bff/life/consent', { credentials: 'include', cache: 'no-store' })
       .then(readJson)
-      .then((d) => setConsent(asList<ConsentEntry>(d.consent)))
+      .then((d) => setConsent(asListOf(d.consent, parseConsentEntry)))
       // Fail closed to an empty list: the screen then shows nothing to toggle
       // rather than a row of switches whose state it could not read. A switch
       // drawn OFF because a fetch failed is a lie about a permission.
@@ -578,7 +625,7 @@ export function useActivity(limit = 25) {
     setError(null);
     fetch(`/api/bff/life/activity?limit=${limit}`, { credentials: 'include', cache: 'no-store' })
       .then(readJson)
-      .then((d) => setEvents(asList<ActivityEvent>(Array.isArray(d) ? d : (d as { data?: unknown }).data)))
+      .then((d) => setEvents(asListOf(Array.isArray(d) ? d : (d as { data?: unknown }).data, parseActivityEvent)))
       .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Failed to load activity'))
       .finally(() => setLoading(false));
   }, [limit]);
